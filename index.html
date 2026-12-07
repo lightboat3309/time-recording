@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f7f9">
+  <title>专注 · 每日专注时间记录</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="head">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-name">专注</span>
+      <span class="brand-sub">每日专注时间记录</span>
+    </div>
+    <div class="head-actions"><!-- 里程碑⑦：设置 / 导出 / 导入 --></div>
+  </header>
+
+  <main>
+    <section class="card today" aria-label="今天概览">
+      <div class="today-label" id="todayLabel">今天</div>
+      <div class="today-big" id="todayBig"><span class="num">0</span><span class="unit">分钟</span></div>
+      <div class="today-sub" id="todaySub"></div>
+      <!-- 里程碑③：每日目标进度条 + Streak -->
+    </section>
+
+    <section class="card daysec" aria-label="按天明细">
+      <div class="dayhead">
+        <button id="prevDay" class="nav-btn" type="button" aria-label="前一天">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <div class="datebox" id="dateBig"></div>
+        <button id="nextDay" class="nav-btn" type="button" aria-label="后一天">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+        <button id="todayBtn" class="pill" type="button" hidden>今天</button>
+        <span class="spacer"></span>
+        <button id="addBtn" class="primary" type="button">＋ 补录</button>
+      </div>
+      <div id="recordList" class="recordlist"></div>
+    </section>
+
+    <!-- 里程碑④⑤⑥：热力图 / 柱状图与饼图 / 复盘流水时间线 -->
+  </main>
+
+  <footer class="foot">纯本地运行 · 数据只保存在这台设备的浏览器里</footer>
+</div>
+
+<div class="modal-backdrop" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle">补录专注</h3>
+    <form id="recForm" novalidate>
+
+      <div class="field">
+        <label for="fDate">日期 <span class="req">*</span></label>
+        <input type="date" id="fDate">
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label>时间 <span class="req">*</span></label>
+          <div class="seg" id="timeModeSeg" role="group" aria-label="时间输入方式">
+            <button type="button" class="seg-btn" data-mode="range">起止时间</button>
+            <button type="button" class="seg-btn" data-mode="direct">直接填时长</button>
+          </div>
+        </div>
+        <div class="grid2" id="rangeInputs">
+          <div class="cell"><label for="fStart">开始</label><input type="time" id="fStart"></div>
+          <div class="cell"><label for="fEnd">结束</label><input type="time" id="fEnd"></div>
+        </div>
+        <div id="directInputs" hidden>
+          <div class="cell"><label for="fMinutes">时长（分钟）</label><input type="number" id="fMinutes" min="1" max="1440" step="5" inputmode="numeric" placeholder="如 90"></div>
+        </div>
+        <div class="hint" id="timeHint" hidden></div>
+      </div>
+
+      <div class="field">
+        <label for="fTask">任务名称 <span class="req">*</span></label>
+        <input type="text" id="fTask" maxlength="60" autocomplete="off" placeholder="这次专注做了什么？如：完成周报初稿">
+      </div>
+
+      <div class="field">
+        <label>分类标签 <span class="req">*</span></label>
+        <div class="tags" id="fTags" role="group" aria-label="分类标签"></div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label>专注度（可选）</label>
+          <span class="rate-text" id="rateText"></span>
+        </div>
+        <div class="rating" id="fRating" role="group" aria-label="专注度打分，1 到 5 分">
+          <button type="button" class="rate-dot" data-v="1" aria-label="1 分"></button>
+          <button type="button" class="rate-dot" data-v="2" aria-label="2 分"></button>
+          <button type="button" class="rate-dot" data-v="3" aria-label="3 分"></button>
+          <button type="button" class="rate-dot" data-v="4" aria-label="4 分"></button>
+          <button type="button" class="rate-dot" data-v="5" aria-label="5 分"></button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="fNote">复盘备注（可选）</label>
+        <textarea id="fNote" rows="3" maxlength="300" placeholder="状态如何？有什么干扰或灵感？"></textarea>
+      </div>
+
+      <div class="err" id="fErr" hidden></div>
+
+      <div class="modal-actions">
+        <button type="button" id="fDelete" class="danger" hidden>删除</button>
+        <span class="spacer"></span>
+        <button type="button" id="fCancel" class="ghost">取消</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
