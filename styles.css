@@ -114,6 +114,40 @@ button { font: inherit; }
 .today-big .unit { font-size: 15px; font-weight: 400; color: var(--ink2); margin: 0 8px 0 3px; }
 .today-sub { margin-top: 6px; font-size: 13px; color: var(--ink3); }
 
+/* 今日目标进度 + Streak */
+.goalbar {
+  margin-top: 16px; height: 6px; background: var(--line2);
+  border-radius: 3px; overflow: hidden;
+}
+.goalbar i {
+  display: block; height: 100%; width: 0;
+  background: var(--accent); border-radius: 3px;
+  transition: width .4s ease;
+}
+.goalline {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 9px; font-size: 12.5px; color: var(--ink3);
+}
+.goal-btn {
+  border: 0; background: transparent; color: var(--ink2);
+  font-size: 12.5px; cursor: pointer; padding: 2px 7px; border-radius: 6px;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.goal-btn:hover { background: var(--line2); color: var(--ink); }
+.goal-btn .pencil { font-size: 11px; color: var(--ink3); }
+.goal-state.done { color: var(--accent); font-weight: 550; }
+.streak { margin-left: auto; color: var(--ink2); white-space: nowrap; }
+.streak b { color: var(--accent); font-weight: 640; }
+
+.goal-editor { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.goal-editor label { font-size: 12.5px; color: var(--ink2); }
+.goal-editor input { width: 92px; padding: 6px 9px; font-size: 13px; }
+.goal-editor input.bad {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(192, 86, 75, .12);
+}
+.goal-editor .primary, .goal-editor .ghost { padding: 6px 13px; font-size: 13px; }
+
 /* ---------- 按天明细 ---------- */
 
 .dayhead { display: flex; align-items: center; gap: 6px; }

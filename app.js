@@ -6,7 +6,7 @@
    - 记录字段：日期、时长/起止、任务名、标签（必填）；
      专注度 1–5、复盘备注（可选）
    - 预设标签：工作 / 学习 / 阅读 / 创作 / 运动，带色点
-   - 默认每日目标 120 分钟（设置界面为里程碑⑦）
+   - 默认每日目标 120 分钟，点今天卡片「目标」可调整（完整设置在里程碑⑦）
    代码结构约定（同 shalou）：「渲染」标记之前为纯逻辑，
    可被 test-logic.cjs 截取到 vm 沙箱里自检。
    ============================================================ */
@@ -318,6 +318,26 @@ function dayTotal(ds) {
   }, 0);
 }
 
+// 今日实时合计：已入账记录 + 进行中/待复盘计时器的净时长（决策记录 §3.3「实时计算当日完成百分比」）
+function effectiveTodayTotal() {
+  var total = dayTotal(todayStr());
+  if (timer) total += Math.floor(elapsedMs(timer, Date.now()) / 60000);
+  return total;
+}
+
+// 当前连续达标天数：今天达标从今天起算；今天还没达标不算断，从昨天往回数
+function currentStreak(totalFn, goal, todayDs) {
+  if (!(goal > 0)) return 0;
+  var ds = todayDs;
+  if (totalFn(ds) < goal) ds = addDays(ds, -1);
+  var n = 0;
+  while (n < 36500 && totalFn(ds) >= goal) {
+    n++;
+    ds = addDays(ds, -1);
+  }
+  return n;
+}
+
 function tagColor(name) {
   for (var i = 0; i < state.tags.length; i++) {
     if (state.tags[i].name === name) return state.tags[i].color;
@@ -342,6 +362,52 @@ function renderToday() {
   }).join("");
   var n = dayRecords(ds).length;
   $("todaySub").textContent = n ? "共 " + n + " 条专注记录" : "今天还没有记录";
+  renderProgress();
+}
+
+// 目标进度条 + Streak（今天部分含进行中计时器的实时时长）
+function renderProgress() {
+  var goal = state.settings.dailyGoalMinutes;
+  var today = todayStr();
+  var liveTotal = effectiveTodayTotal();
+  var pct = goal > 0 ? Math.round(liveTotal / goal * 100) : 0;
+  var done = pct >= 100;
+
+  $("goalFill").style.width = Math.min(100, pct) + "%";
+  $("goalFill").classList.toggle("done", done);
+  $("goalBar").setAttribute("aria-valuenow", String(Math.min(100, pct)));
+  $("goalText").textContent = fmtDur(goal);
+
+  var st = $("goalState");
+  if (done) {
+    st.textContent = "已达标 ✓ · 完成 " + pct + "%";
+    st.classList.add("done");
+  } else {
+    st.textContent = "已完成 " + pct + "% · 还差 " + fmtDur(goal - liveTotal);
+    st.classList.remove("done");
+  }
+
+  var streak = currentStreak(function (ds) {
+    return ds === today ? liveTotal : dayTotal(ds);
+  }, goal, today);
+  $("streakText").innerHTML = streak > 0
+    ? "连续达标 <b>" + streak + "</b> 天"
+    : "达标后开启连续打卡";
+}
+
+function saveGoalFromInput() {
+  var input = $("goalInput");
+  var n = parseInt(input.value, 10);
+  if (isNaN(n) || n < 5 || n > MAX_MIN) {
+    input.classList.add("bad");
+    input.focus();
+    return;
+  }
+  input.classList.remove("bad");
+  state.settings.dailyGoalMinutes = n;
+  saveState();
+  $("goalEditor").hidden = true;
+  renderProgress();
 }
 
 function renderDay() {
@@ -484,6 +550,9 @@ function renderTimer() {
     var pct = Math.min(100, elapsedMs(timer, now) / (timer.targetMin * 60000) * 100);
     $("timerBarFill").style.width = pct.toFixed(2) + "%";
   }
+
+  // 计时中实时刷新今日目标进度
+  renderProgress();
 }
 
 function startTimer() {
@@ -804,6 +873,26 @@ function bind() {
     renderDay();
   });
   $("addBtn").addEventListener("click", function () { openModal(null); });
+
+  // 每日目标轻量编辑（完整设置面板在里程碑⑦）
+  $("goalEdit").addEventListener("click", function () {
+    var ed = $("goalEditor");
+    if (ed.hidden) {
+      $("goalInput").value = String(state.settings.dailyGoalMinutes);
+      $("goalInput").classList.remove("bad");
+      ed.hidden = false;
+      $("goalInput").focus();
+      $("goalInput").select();
+    } else {
+      ed.hidden = true;
+    }
+  });
+  $("goalSave").addEventListener("click", saveGoalFromInput);
+  $("goalCancel").addEventListener("click", function () { $("goalEditor").hidden = true; });
+  $("goalInput").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); saveGoalFromInput(); }
+    else if (e.key === "Escape") { $("goalEditor").hidden = true; }
+  });
 
   var list = $("recordList");
   list.addEventListener("click", function (e) {

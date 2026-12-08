@@ -1,7 +1,8 @@
 /* 专注纯逻辑自检：node zhuanzhu/test-logic.cjs
    截取 app.js 的「时间工具 + 计时器 + 数据」部分（不含 DOM），验证核心口径：
    起止→分钟（含跨天）/ 时长格式化 / 记录校验 / 按天筛选排序合计 / 存储往返与脏数据防御
-   / 计时器走时与校验 / 计时器持久化 / 复盘卡片预填 buildEndInfo */
+   / 计时器走时与校验 / 计时器持久化 / 复盘卡片预填 buildEndInfo
+   / 连续达标 Streak / 今日实时合计 */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -194,6 +195,37 @@ const { elapsedMs, remainingMs, fmtClock, validTimer, loadTimer, saveTimer, buil
   eq(info3.direct, true, "超 24 小时改用直接填时长");
   eq(info3.minutes, 1500, "25 小时 = 1500 分钟");
   eq(info3.date, "2026-12-07", "超长会话仍归属开始日");
+}
+
+/* ---- 10. 每日目标 Streak 与实时合计（里程碑③） ---- */
+const { currentStreak, effectiveTodayTotal, todayStr } = sandbox;
+{
+  const totals = {
+    "2026-12-08": 150, "2026-12-07": 120, "2026-12-06": 200,
+    "2026-12-05": 60, "2026-12-04": 130,
+  };
+  const fn = (ds) => totals[ds] || 0;
+  eq(currentStreak(fn, 120, "2026-12-08"), 3, "今天达标 → 8/7/6 连续 3 天（5 日断档）");
+  eq(currentStreak(fn, 120, "2026-12-06"), 1, "站在 6 日看：6 日达标、5 日断 → 1 天");
+  eq(currentStreak(fn, 120, "2026-12-05"), 1, "今天未达标不算断 → 从昨天(4 日)起算 1 天");
+  eq(currentStreak(fn, 120, "2026-12-03"), 0, "今昨都未达标 → 0");
+  eq(currentStreak(fn, 150, "2026-12-08"), 1, "目标提到 150 → 只有今天达标");
+  eq(currentStreak(fn, 0, "2026-12-08"), 0, "目标为 0 → 0，不死循环");
+  eq(currentStreak((ds) => (ds >= "2026-12-01" ? 200 : 0), 120, "2026-12-08"), 8, "月初起全达标 → 8 天");
+  const exact = { "2026-12-08": 120 };
+  eq(currentStreak((ds) => exact[ds] || 0, 120, "2026-12-08"), 1, "恰好等于目标算达标");
+}
+{
+  // 实时合计 = 已入账 + 待复盘计时器净时长
+  const today = todayStr();
+  sandbox.state.records = [{ id: "t1", date: today, minutes: 30 }];
+  sandbox.timer = { mode: "up", running: false, ended: true, startedAt: null, accumulated: 25 * 60000, wallStart: Date.now() - 1500000, targetMin: null };
+  eq(effectiveTodayTotal(), 55, "已入账 30 + 待复盘 25 = 55 分钟");
+  sandbox.timer = { mode: "up", running: true, ended: false, startedAt: Date.now() - 10 * 60000, accumulated: 0, wallStart: Date.now() - 10 * 60000, targetMin: null };
+  eq(effectiveTodayTotal(), 40, "已入账 30 + 运行中 10 = 40 分钟");
+  sandbox.timer = null;
+  eq(effectiveTodayTotal(), 30, "无计时器 → 只算已入账");
+  sandbox.state.records = [];
 }
 
 console.log((fail === 0 ? "PASS" : "FAIL") + "：" + pass + " 项通过，" + fail + " 项失败");
