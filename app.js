@@ -34,6 +34,8 @@ function $(id) { return document.getElementById(id); }
 var state = loadState();
 var viewDate = todayStr();   // 明细区正在查看的日期
 var heatYear = new Date().getFullYear();  // 热力图正在查看的年份
+var trendMode = "week";        // 趋势图周期：week / month
+var trendAnchor = todayStr();  // 趋势图锚定日期（所在周/月即当前周期）
 var editing = null;          // 正在编辑的记录 id（null = 新增）
 var timeMode = "range";      // 表单时间输入方式：range = 起止时间 / direct = 直接填时长
 var formTag = null;          // 表单当前选中标签
@@ -375,6 +377,85 @@ function yearStats(totals, goal) {
   return { total: total, daysMet: daysMet };
 }
 
+/* ---- 周期统计（里程碑⑤：柱状图 + 环形图） ---- */
+
+// ds 所在周的周一
+function weekStart(ds) { return addDays(ds, -mondayIndex(ds)); }
+
+// 周期内全部日期：week = 周一起 7 天；month = 当月 1 日到月末
+function rangeDays(mode, anchorDs) {
+  var out = [];
+  if (mode === "week") {
+    var s = weekStart(anchorDs);
+    for (var i = 0; i < 7; i++) out.push(addDays(s, i));
+    return out;
+  }
+  var d = dayStart(anchorDs);
+  var last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  for (var day = 1; day <= last; day++) {
+    out.push(dstr(new Date(d.getFullYear(), d.getMonth(), day)));
+  }
+  return out;
+}
+
+// 周期切换：整周 ±7 天；整月先归到 1 号再挪月，避免 31 号溢出
+function shiftAnchor(mode, anchorDs, n) {
+  if (mode === "week") return addDays(anchorDs, n * 7);
+  var d = dayStart(anchorDs);
+  d.setDate(1);
+  d.setMonth(d.getMonth() + n);
+  return dstr(d);
+}
+
+// 每日分钟数序列（与 days 对齐）
+function bucketTotals(days) {
+  var totals = {};
+  for (var i = 0; i < state.records.length; i++) {
+    var r = state.records[i];
+    totals[r.date] = (totals[r.date] || 0) + r.minutes;
+  }
+  return days.map(function (ds) { return { ds: ds, minutes: totals[ds] || 0 }; });
+}
+
+// 周期内标签占比：[{tag, minutes, pct}] 按分钟数降序
+function tagTotals(days) {
+  var set = {};
+  for (var i = 0; i < days.length; i++) set[days[i]] = true;
+  var map = {};
+  for (var j = 0; j < state.records.length; j++) {
+    var r = state.records[j];
+    if (set[r.date]) map[r.tag] = (map[r.tag] || 0) + r.minutes;
+  }
+  var out = [];
+  for (var t in map) out.push({ tag: t, minutes: map[t] });
+  out.sort(function (a, b) { return b.minutes - a.minutes; });
+  var whole = out.reduce(function (s, x) { return s + x.minutes; }, 0);
+  for (var k = 0; k < out.length; k++) {
+    out[k].pct = whole > 0 ? Math.round(out[k].minutes / whole * 100) : 0;
+  }
+  return out;
+}
+
+// 周期标题：月 →「2026 年 12 月」；周 →「12月1日 – 7日」，跨年补年份
+function periodLabel(mode, days) {
+  var a = dayStart(days[0]);
+  var b = dayStart(days[days.length - 1]);
+  if (mode === "month") return a.getFullYear() + " 年 " + (a.getMonth() + 1) + " 月";
+  var left = (a.getFullYear() !== b.getFullYear() ? a.getFullYear() + "年" : "")
+    + (a.getMonth() + 1) + "月" + a.getDate() + "日";
+  var right = (b.getMonth() + 1) + "月" + b.getDate() + "日";
+  return left + " – " + right;
+}
+
+// 环形图中心用：≥60 分钟显示小时（1 位小数，整小时不带 .0），否则分钟
+function fmtHoursCn(mins) {
+  if (mins >= 60) {
+    var h = Math.round(mins / 6) / 10;
+    return (Number.isInteger(h) ? h.toFixed(0) : h.toFixed(1)) + " 小时";
+  }
+  return mins + " 分钟";
+}
+
 function tagColor(name) {
   for (var i = 0; i < state.tags.length; i++) {
     if (state.tags[i].name === name) return state.tags[i].color;
@@ -389,6 +470,7 @@ function render() {
   renderToday();
   renderDay();
   renderHeat();
+  renderTrend();
 }
 
 function renderToday() {
@@ -446,7 +528,8 @@ function saveGoalFromInput() {
   saveState();
   $("goalEditor").hidden = true;
   renderProgress();
-  renderHeat();   // 色阶按目标比例计算，目标变了热力图同步刷新
+  renderHeat();    // 色阶按目标比例计算，目标变了热力图同步刷新
+  renderTrend();   // 目标参考线与达标柱颜色同步刷新
 }
 
 function renderDay() {
@@ -547,6 +630,85 @@ function renderHeat() {
   }
   $("heatGrid").innerHTML = cells.join("");
   $("heatMonths").innerHTML = months.join("");
+}
+
+/* ================= 趋势与占比（渲染） ================= */
+
+function renderTrend() {
+  var days = rangeDays(trendMode, trendAnchor);
+  var today = todayStr();
+  $("trendLabel").textContent = periodLabel(trendMode, days);
+  $("trendNext").disabled = days[days.length - 1] >= today;
+
+  var segBtns = $("trendModeSeg").querySelectorAll(".seg-btn");
+  for (var i = 0; i < segBtns.length; i++) {
+    segBtns[i].classList.toggle("on", segBtns[i].dataset.mode === trendMode);
+  }
+
+  var goal = state.settings.dailyGoalMinutes;
+  var buckets = bucketTotals(days);
+  var scaleMax = goal > 0 ? goal : 60;
+  for (var b = 0; b < buckets.length; b++) {
+    if (buckets[b].minutes > scaleMax) scaleMax = buckets[b].minutes;
+  }
+
+  // 目标参考线（虚线）
+  var gl = $("trendGoalLine");
+  gl.hidden = !(goal > 0);
+  if (goal > 0) gl.style.bottom = (goal / scaleMax * 100).toFixed(2) + "%";
+
+  // 柱状图 + 底部日期标签
+  var bars = [];
+  var labels = [];
+  var weekCn = ["一", "二", "三", "四", "五", "六", "日"];
+  for (var k = 0; k < buckets.length; k++) {
+    var bk = buckets[k];
+    var future = bk.ds > today;
+    var hPct = future ? 0 : Math.min(100, bk.minutes / scaleMax * 100);
+    if (!future && bk.minutes > 0 && hPct < 2) hPct = 2;   // 有值至少露一小截
+    var attrs = "";
+    if (!future) {
+      var d = dayStart(bk.ds);
+      attrs = ' data-ds="' + bk.ds + '" title="'
+        + esc((d.getMonth() + 1) + "月" + d.getDate() + "日 · "
+          + (bk.minutes > 0 ? fmtDur(bk.minutes) : "无记录")) + '"';
+    }
+    var met = goal > 0 && !future && bk.minutes >= goal;
+    bars.push('<div class="bar-col' + (future ? " future" : "") + '"' + attrs + ">"
+      + (future ? "" : '<i class="bar' + (met ? " met" : "") + '" style="height:' + hPct.toFixed(2) + '%"></i>')
+      + "</div>");
+    var lbl = trendMode === "week" ? weekCn[k] : String(dayStart(bk.ds).getDate());
+    labels.push('<span class="' + (bk.ds === today ? "today" : (future ? "future" : "")) + '">' + lbl + "</span>");
+  }
+  $("trendBars").innerHTML = bars.join("");
+  $("trendLabels").innerHTML = labels.join("");
+
+  // 环形图：r=15.915 → 周长恰为 100，dasharray 直接用百分比
+  var segs = tagTotals(days);
+  var whole = segs.reduce(function (s, x) { return s + x.minutes; }, 0);
+  var svg = '<svg class="donut" viewBox="0 0 42 42" aria-hidden="true">'
+    + '<circle class="donut-bg" cx="21" cy="21" r="15.915"/>';
+  var cum = 0;
+  for (var s2 = 0; s2 < segs.length; s2++) {
+    var p = whole > 0 ? segs[s2].minutes / whole * 100 : 0;
+    if (p <= 0) continue;
+    svg += '<circle cx="21" cy="21" r="15.915" fill="none" stroke="'
+      + esc(tagColor(segs[s2].tag)) + '" stroke-width="5" stroke-dasharray="'
+      + p.toFixed(3) + " " + (100 - p).toFixed(3) + '" stroke-dashoffset="'
+      + (25 - cum).toFixed(3) + '"/>';
+    cum += p;
+  }
+  svg += "</svg>";
+  $("donutWrap").innerHTML = svg
+    + '<div class="donut-center">'
+    + '<span class="dnum">' + esc(whole > 0 ? fmtHoursCn(whole) : "0 分钟") + "</span>"
+    + '<span class="dsub">' + (whole > 0 ? "总投入" : "暂无数据") + "</span>"
+    + "</div>";
+  $("donutLegend").innerHTML = segs.map(function (x) {
+    return '<div class="legend-row"><i class="dot" style="background:' + esc(tagColor(x.tag)) + '"></i>'
+      + '<span class="lname">' + esc(x.tag) + "</span>"
+      + '<span class="lpct">' + esc(fmtDur(x.minutes)) + " · " + x.pct + "%</span></div>";
+  }).join("");
 }
 
 function renderFormTags() {
@@ -1005,6 +1167,32 @@ function bind() {
     var c = e.target.closest("i[data-ds]");
     if (!c) return;
     viewDate = c.dataset.ds;
+    renderDay();
+    document.querySelector(".daysec").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  // 趋势与占比
+  $("trendPrev").addEventListener("click", function () {
+    trendAnchor = shiftAnchor(trendMode, trendAnchor, -1);
+    renderTrend();
+  });
+  $("trendNext").addEventListener("click", function () {
+    var days = rangeDays(trendMode, trendAnchor);
+    if (days[days.length - 1] < todayStr()) {
+      trendAnchor = shiftAnchor(trendMode, trendAnchor, 1);
+      renderTrend();
+    }
+  });
+  $("trendModeSeg").addEventListener("click", function (e) {
+    var b = e.target.closest(".seg-btn");
+    if (!b || b.dataset.mode === trendMode) return;
+    trendMode = b.dataset.mode;
+    renderTrend();
+  });
+  $("trendBars").addEventListener("click", function (e) {
+    var col = e.target.closest(".bar-col[data-ds]");
+    if (!col) return;
+    viewDate = col.dataset.ds;
     renderDay();
     document.querySelector(".daysec").scrollIntoView({ behavior: "smooth", block: "start" });
   });

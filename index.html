@@ -105,7 +105,40 @@
       </div>
     </section>
 
-    <!-- 里程碑⑤⑥：柱状图与饼图 / 复盘流水时间线 -->
+    <section class="card trend" aria-label="趋势与占比">
+      <div class="trend-head">
+        <h2 class="sec-title">趋势与占比</h2>
+        <span class="spacer"></span>
+        <div class="trend-nav">
+          <button id="trendPrev" class="nav-btn" type="button" aria-label="上一周期">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <span id="trendLabel"></span>
+          <button id="trendNext" class="nav-btn" type="button" aria-label="下一周期">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+        <div class="seg" id="trendModeSeg" role="group" aria-label="统计周期">
+          <button type="button" class="seg-btn" data-mode="week">按周</button>
+          <button type="button" class="seg-btn" data-mode="month">按月</button>
+        </div>
+      </div>
+      <div class="trend-body">
+        <div class="trend-bars">
+          <div class="bars-wrap">
+            <div class="goal-line" id="trendGoalLine" aria-hidden="true"><span>目标</span></div>
+            <div class="bars" id="trendBars"></div>
+          </div>
+          <div class="bar-labels" id="trendLabels" aria-hidden="true"></div>
+        </div>
+        <div class="trend-donut">
+          <div class="donut-wrap" id="donutWrap" role="img" aria-label="标签时间占比"></div>
+          <div class="donut-legend" id="donutLegend"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 里程碑⑥：复盘流水时间线 -->
   </main>
 
   <footer class="foot">纯本地运行 · 数据只保存在这台设备的浏览器里</footer>

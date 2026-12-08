@@ -256,6 +256,67 @@ button { font: inherit; }
 .heat-legend { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ink3); }
 .heat-legend i { display: inline-block; }
 
+/* ---------- 趋势与占比 ---------- */
+
+.trend { margin-top: 16px; }
+.trend-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.trend-nav { display: flex; align-items: center; gap: 2px; }
+.trend-nav span { font-size: 12.5px; font-weight: 550; white-space: nowrap; padding: 0 5px; }
+
+.trend-body { display: flex; gap: 26px; margin-top: 18px; }
+.trend-bars { flex: 1; min-width: 0; }
+.bars-wrap { position: relative; height: 132px; }
+.bars { position: absolute; inset: 0; display: flex; align-items: stretch; gap: 4px; }
+.bar-col {
+  flex: 1; min-width: 0; border-radius: 4px;
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.bar-col[data-ds] { cursor: pointer; }
+.bar-col[data-ds]:hover { background: var(--line2); }
+.bar { width: 100%; max-width: 20px; border-radius: 3px 3px 0 0; background: #7e9cc5; }
+.bar.met { background: var(--accent); }
+
+.goal-line {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1;
+  border-top: 1px dashed rgba(74, 111, 165, .5);
+  pointer-events: none;
+}
+.goal-line span {
+  position: absolute; left: 0; top: 2px;
+  font-size: 10px; color: var(--ink3);
+}
+
+.bar-labels { display: flex; gap: 4px; margin-top: 6px; }
+.bar-labels span {
+  flex: 1; min-width: 0; text-align: center;
+  font-size: 10px; color: var(--ink3); overflow: hidden;
+}
+.bar-labels span.today { color: var(--accent); font-weight: 640; }
+.bar-labels span.future { color: #c6cad0; }
+
+.trend-donut { width: 168px; flex: none; }
+.donut-wrap { position: relative; width: 132px; height: 132px; margin: 0 auto; }
+.donut { width: 100%; height: 100%; }
+.donut-bg { fill: none; stroke: var(--line2); stroke-width: 5; }
+.donut-center {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; text-align: center;
+}
+.donut-center .dnum { font-size: 15px; font-weight: 640; }
+.donut-center .dsub { font-size: 10.5px; color: var(--ink3); }
+
+.donut-legend { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.legend-row { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink2); }
+.legend-row .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.legend-row .lname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.legend-row .lpct { color: var(--ink3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .trend-body { flex-direction: column; }
+  .trend-donut { width: auto; }
+}
+
 /* ---------- 弹窗表单 ---------- */
 
 .modal-backdrop {

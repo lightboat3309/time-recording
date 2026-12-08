@@ -2,7 +2,8 @@
    截取 app.js 的「时间工具 + 计时器 + 数据」部分（不含 DOM），验证核心口径：
    起止→分钟（含跨天）/ 时长格式化 / 记录校验 / 按天筛选排序合计 / 存储往返与脏数据防御
    / 计时器走时与校验 / 计时器持久化 / 复盘卡片预填 buildEndInfo
-   / 连续达标 Streak / 今日实时合计 / 热力图色阶与按年聚合 */
+   / 连续达标 Streak / 今日实时合计 / 热力图色阶与按年聚合
+   / 周期日期与聚合（柱状图、环形图口径） */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -261,6 +262,60 @@ const { heatLevel, yearDayTotals, yearStats, mondayIndex } = sandbox;
   eq(ys.total, 200, "全年合计 200 分钟");
   eq(ys.daysMet, 1, "达标 1 天（130 ≥ 120）");
   eq(yearStats({}, 120).total, 0, "空年合计 0");
+}
+
+/* ---- 12. 趋势与占比：周期 / 聚合 / 标题（里程碑⑤） ---- */
+const { weekStart, rangeDays, shiftAnchor, bucketTotals, tagTotals, periodLabel, fmtHoursCn } = sandbox;
+{
+  eq(weekStart("2024-01-07"), "2024-01-01", "周日归属本周一（1月1日）");
+  eq(weekStart("2024-01-01"), "2024-01-01", "周一就是自己");
+
+  const wd = rangeDays("week", "2024-01-03");
+  eq(wd.length, 7, "周视图 7 天");
+  eq(wd[0], "2024-01-01", "周视图从周一开始");
+  eq(wd[6], "2024-01-07", "周视图到周日结束");
+
+  eq(rangeDays("month", "2024-02-15").length, 29, "闰年 2 月 29 天");
+  eq(rangeDays("month", "2024-02-15")[28], "2024-02-29", "月末是 29 日");
+  eq(rangeDays("month", "2026-12-08").length, 31, "12 月 31 天");
+
+  eq(shiftAnchor("week", "2026-12-08", 1), "2026-12-15", "周 +1");
+  eq(shiftAnchor("week", "2026-12-08", -1), "2026-12-01", "周 -1");
+  eq(shiftAnchor("month", "2026-12-31", 1), "2027-01-01", "月 +1：31 号锚点跨年不溢出");
+  eq(shiftAnchor("month", "2026-03-31", -1), "2026-02-01", "月 -1：3月31日 → 2月");
+
+  sandbox.state.records = [
+    { date: "2024-01-01", minutes: 60, tag: "工作" },
+    { date: "2024-01-01", minutes: 30, tag: "学习" },
+    { date: "2024-01-03", minutes: 90, tag: "工作" },
+    { date: "2024-01-08", minutes: 500, tag: "娱乐" },
+  ];
+  const bt = bucketTotals(rangeDays("week", "2024-01-03"));
+  eq(bt.length, 7, "bucketTotals 每天一格");
+  eq(bt[0].minutes, 90, "1月1日合计 90（60+30）");
+  eq(bt[2].minutes, 90, "1月3日合计 90");
+  eq(bt.reduce((s, x) => s + x.minutes, 0), 180, "周期内合计 180（下周的 500 不计）");
+
+  const tt = tagTotals(rangeDays("week", "2024-01-03"));
+  eq(tt.length, 2, "周期内 2 个标签");
+  eq(tt[0].tag, "工作", "工作 150 分钟排第一");
+  eq(tt[0].pct, 83, "150/180 ≈ 83%");
+  eq(tt[1].tag, "学习", "学习排第二");
+  eq(tt[1].pct, 17, "30/180 ≈ 17%");
+  eq(tagTotals(rangeDays("week", "2024-02-05")).length, 0, "空周期无标签");
+
+  eq(periodLabel("month", rangeDays("month", "2026-12-08")), "2026 年 12 月", "月标题");
+  eq(periodLabel("week", rangeDays("week", "2024-01-03")), "1月1日 – 1月7日", "周标题（同月）");
+  eq(periodLabel("week", rangeDays("week", "2024-12-31")), "2024年12月30日 – 1月5日", "周标题（跨年补年份）");
+
+  eq(fmtHoursCn(0), "0 分钟", "0 → 分钟");
+  eq(fmtHoursCn(59), "59 分钟", "<60 → 分钟");
+  eq(fmtHoursCn(60), "1 小时", "整小时不带小数");
+  eq(fmtHoursCn(61), "1 小时", "61 分钟 ≈ 1 小时");
+  eq(fmtHoursCn(90), "1.5 小时", "90 → 1.5 小时");
+  eq(fmtHoursCn(150), "2.5 小时", "150 → 2.5 小时");
+  eq(fmtHoursCn(7650), "127.5 小时", "大数保留 1 位小数");
+  sandbox.state.records = [];
 }
 
 console.log((fail === 0 ? "PASS" : "FAIL") + "：" + pass + " 项通过，" + fail + " 项失败");
