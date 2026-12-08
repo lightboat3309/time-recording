@@ -77,7 +77,35 @@
       <div id="recordList" class="recordlist"></div>
     </section>
 
-    <!-- 里程碑④⑤⑥：热力图 / 柱状图与饼图 / 复盘流水时间线 -->
+    <section class="card heat" aria-label="年度专注热力图">
+      <div class="heat-head">
+        <h2 class="sec-title">年度热力图</h2>
+        <div class="yearnav">
+          <button id="prevYear" class="nav-btn" type="button" aria-label="上一年">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <span id="yearLabel"></span>
+          <button id="nextYear" class="nav-btn" type="button" aria-label="下一年">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="heat-sum" id="heatSum"></div>
+      <div class="heat-scroll">
+        <div class="heat-gridwrap">
+          <div class="heat-months" id="heatMonths" aria-hidden="true"></div>
+          <div class="heat-rowline">
+            <div class="heat-dayscol" aria-hidden="true"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div>
+            <div class="heat-grid" id="heatGrid" role="grid" aria-label="每日专注时长热力图"></div>
+          </div>
+        </div>
+      </div>
+      <div class="heat-foot">
+        <span class="heat-legend" aria-hidden="true">少 <i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i> 多（满格 = 达到每日目标）</span>
+      </div>
+    </section>
+
+    <!-- 里程碑⑤⑥：柱状图与饼图 / 复盘流水时间线 -->
   </main>
 
   <footer class="foot">纯本地运行 · 数据只保存在这台设备的浏览器里</footer>

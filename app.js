@@ -33,6 +33,7 @@ function $(id) { return document.getElementById(id); }
 
 var state = loadState();
 var viewDate = todayStr();   // 明细区正在查看的日期
+var heatYear = new Date().getFullYear();  // 热力图正在查看的年份
 var editing = null;          // 正在编辑的记录 id（null = 新增）
 var timeMode = "range";      // 表单时间输入方式：range = 起止时间 / direct = 直接填时长
 var formTag = null;          // 表单当前选中标签
@@ -338,6 +339,42 @@ function currentStreak(totalFn, goal, todayDs) {
   return n;
 }
 
+// 周一=0 … 周日=6（热力图按周排列用）
+function mondayIndex(ds) { return (dayStart(ds).getDay() + 6) % 7; }
+
+// 某年每日总时长：{"2026-12-08": 150, ...}
+function yearDayTotals(year, records) {
+  var recs = records || state.records;
+  var pre = String(year) + "-";
+  var out = {};
+  for (var i = 0; i < recs.length; i++) {
+    var r = recs[i];
+    if (String(r.date).indexOf(pre) === 0) out[r.date] = (out[r.date] || 0) + r.minutes;
+  }
+  return out;
+}
+
+// 热力图色阶 0–4：0 无记录；1–3 按占每日目标比例分三档；4 达标
+function heatLevel(total, goal) {
+  if (!(total > 0)) return 0;
+  if (!(goal > 0)) return 4;
+  var r = total / goal;
+  if (r < 0.25) return 1;
+  if (r < 0.5) return 2;
+  if (r < 1) return 3;
+  return 4;
+}
+
+// 年度小结：总分钟数 + 达标天数
+function yearStats(totals, goal) {
+  var total = 0, daysMet = 0;
+  for (var ds in totals) {
+    total += totals[ds];
+    if (goal > 0 && totals[ds] >= goal) daysMet++;
+  }
+  return { total: total, daysMet: daysMet };
+}
+
 function tagColor(name) {
   for (var i = 0; i < state.tags.length; i++) {
     if (state.tags[i].name === name) return state.tags[i].color;
@@ -351,6 +388,7 @@ function render() {
   renderTimer();
   renderToday();
   renderDay();
+  renderHeat();
 }
 
 function renderToday() {
@@ -408,6 +446,7 @@ function saveGoalFromInput() {
   saveState();
   $("goalEditor").hidden = true;
   renderProgress();
+  renderHeat();   // 色阶按目标比例计算，目标变了热力图同步刷新
 }
 
 function renderDay() {
@@ -451,6 +490,63 @@ function recRowHtml(r) {
     + '</div>'
     + '<span class="rec-chev">›</span>'
     + '</div>';
+}
+
+/* ================= 年度热力图（渲染） ================= */
+
+function renderHeat() {
+  var year = heatYear;
+  var curYear = new Date().getFullYear();
+  $("yearLabel").textContent = year + " 年";
+  $("nextYear").disabled = year >= curYear;
+
+  var goal = state.settings.dailyGoalMinutes;
+  var totals = yearDayTotals(year);
+  var stats = yearStats(totals, goal);
+  $("heatSum").textContent = "共 " + fmtDur(stats.total) + " · 达标 " + stats.daysMet + " 天";
+
+  // 从 1 月 1 日所在周的周一开始，逐周铺格子到 12 月 31 日所在周结束
+  var today = todayStr();
+  var dec31 = new Date(year, 11, 31);
+  var cursor = new Date(year, 0, 1);
+  cursor.setDate(cursor.getDate() - mondayIndex(dstr(cursor)));
+
+  var cells = [];
+  var months = [];
+  var col = 0;
+  var lastLabeled = -1;
+  while (true) {
+    var colMonth = -1;
+    for (var dow = 0; dow < 7; dow++) {
+      var ds = dstr(cursor);
+      var inYear = cursor.getFullYear() === year;
+      var cls = "hc";
+      var attrs = "";
+      if (inYear && colMonth === -1) colMonth = cursor.getMonth() + 1;
+      if (!inYear) {
+        cls += " out";                       // 补齐周对齐的跨年空格
+      } else if (ds > today) {
+        cls += " future";                    // 今年还没到的日子
+      } else {
+        var m = totals[ds] || 0;
+        cls += " lv" + heatLevel(m, goal);
+        var md = (cursor.getMonth() + 1) + "月" + cursor.getDate() + "日";
+        attrs = ' data-ds="' + ds + '" title="'
+          + esc(md + " · " + (m > 0 ? fmtDur(m) : "无专注记录")) + '"';
+      }
+      cells.push('<i class="' + cls + '"' + attrs + "></i>");
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    // 每列取第一个属于本年度的月份做顶部标签（13px = 11px 格 + 2px 间距）
+    if (colMonth !== -1 && colMonth !== lastLabeled) {
+      months.push('<span style="left:' + (col * 13) + 'px">' + colMonth + "月</span>");
+      lastLabeled = colMonth;
+    }
+    col++;
+    if (cursor.getTime() > dec31.getTime()) break;
+  }
+  $("heatGrid").innerHTML = cells.join("");
+  $("heatMonths").innerHTML = months.join("");
 }
 
 function renderFormTags() {
@@ -892,6 +988,25 @@ function bind() {
   $("goalInput").addEventListener("keydown", function (e) {
     if (e.key === "Enter") { e.preventDefault(); saveGoalFromInput(); }
     else if (e.key === "Escape") { $("goalEditor").hidden = true; }
+  });
+
+  // 年度热力图
+  $("prevYear").addEventListener("click", function () {
+    heatYear--;
+    renderHeat();
+  });
+  $("nextYear").addEventListener("click", function () {
+    if (heatYear < new Date().getFullYear()) {
+      heatYear++;
+      renderHeat();
+    }
+  });
+  $("heatGrid").addEventListener("click", function (e) {
+    var c = e.target.closest("i[data-ds]");
+    if (!c) return;
+    viewDate = c.dataset.ds;
+    renderDay();
+    document.querySelector(".daysec").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   var list = $("recordList");

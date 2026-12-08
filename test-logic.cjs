@@ -2,7 +2,7 @@
    截取 app.js 的「时间工具 + 计时器 + 数据」部分（不含 DOM），验证核心口径：
    起止→分钟（含跨天）/ 时长格式化 / 记录校验 / 按天筛选排序合计 / 存储往返与脏数据防御
    / 计时器走时与校验 / 计时器持久化 / 复盘卡片预填 buildEndInfo
-   / 连续达标 Streak / 今日实时合计 */
+   / 连续达标 Streak / 今日实时合计 / 热力图色阶与按年聚合 */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -226,6 +226,41 @@ const { currentStreak, effectiveTodayTotal, todayStr } = sandbox;
   sandbox.timer = null;
   eq(effectiveTodayTotal(), 30, "无计时器 → 只算已入账");
   sandbox.state.records = [];
+}
+
+/* ---- 11. 年度热力图：色阶 / 按年聚合 / 年度小结（里程碑④） ---- */
+const { heatLevel, yearDayTotals, yearStats, mondayIndex } = sandbox;
+{
+  eq(mondayIndex("2024-01-01"), 0, "2024-01-01 是周一 → 0");
+  eq(mondayIndex("2024-01-07"), 6, "2024-01-07 是周日 → 6");
+
+  eq(heatLevel(0, 120), 0, "无记录 → 0 级");
+  eq(heatLevel(-5, 120), 0, "负数防御 → 0 级");
+  eq(heatLevel(1, 120), 1, "1 分钟 → 1 级");
+  eq(heatLevel(29, 120), 1, "<25% → 1 级");
+  eq(heatLevel(30, 120), 2, "恰 25% → 2 级");
+  eq(heatLevel(59, 120), 2, "<50% → 2 级");
+  eq(heatLevel(60, 120), 3, "恰 50% → 3 级");
+  eq(heatLevel(119, 120), 3, "<100% → 3 级");
+  eq(heatLevel(120, 120), 4, "恰好达标 → 4 级");
+  eq(heatLevel(500, 120), 4, "超额 → 仍 4 级");
+  eq(heatLevel(10, 0), 4, "目标为 0：有记录即满级");
+
+  const recs = [
+    { date: "2026-01-05", minutes: 30 },
+    { date: "2026-01-05", minutes: 40 },
+    { date: "2026-12-07", minutes: 130 },
+    { date: "2025-06-01", minutes: 999 },
+  ];
+  const tot = yearDayTotals(2026, recs);
+  eq(tot["2026-01-05"], 70, "同日多条合并求和");
+  eq(tot["2026-12-07"], 130, "12 月记录计入");
+  eq(tot["2025-06-01"], undefined, "其他年份不计入");
+
+  const ys = yearStats(tot, 120);
+  eq(ys.total, 200, "全年合计 200 分钟");
+  eq(ys.daysMet, 1, "达标 1 天（130 ≥ 120）");
+  eq(yearStats({}, 120).total, 0, "空年合计 0");
 }
 
 console.log((fail === 0 ? "PASS" : "FAIL") + "：" + pass + " 项通过，" + fail + " 项失败");
