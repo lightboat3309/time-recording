@@ -13,6 +13,7 @@
 "use strict";
 
 var STORE_KEY = "zhuanzhu.data.v1";
+var TIMER_KEY = "zhuanzhu.timer.v1";   // 进行中的计时器也持久化，刷新页面不丢
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 var TIME_RE = /^\d{2}:\d{2}$/;
 var MAX_MIN = 1440;          // 单条记录时长上限（分钟）
@@ -38,6 +39,16 @@ var formTag = null;          // 表单当前选中标签
 var formRating = 0;          // 表单当前专注度（0 = 未打分）
 var deleteArmed = false;     // 删除按钮两段确认状态
 var deleteTimer = null;
+
+// 计时器（里程碑②）：null = 空闲；否则 {mode, running, ended, startedAt, accumulated, wallStart, targetMin}
+var timer = loadTimer();
+var uiMode = "up";           // 空闲时选择的计时模式
+var modalFromTimer = false;  // 当前弹窗是否来自计时复盘（保存后清掉计时器）
+var dropArmed = false;       // 放弃计时按钮两段确认状态
+var dropResetTimer = null;
+var statusFlash = "";        // 计时卡状态行的临时提示
+var statusFlashTimer = null;
+var tickHandle = null;
 
 /* ================= 时间工具 ================= */
 
@@ -107,6 +118,82 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, function (c) {
     return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
   });
+}
+
+function hhmm(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+
+/* ================= 计时器（纯逻辑） ================= */
+
+// 已专注毫秒数 = 已累计 + 本轮运行时间（基于时间戳，切后台/刷新不影响精度）
+function elapsedMs(t, now) {
+  if (!t) return 0;
+  return t.accumulated + (t.running && t.startedAt ? now - t.startedAt : 0);
+}
+
+// 倒计时剩余毫秒数（正计时返回 NaN）
+function remainingMs(t, now) {
+  if (!t || t.mode !== "down") return NaN;
+  return t.targetMin * 60000 - elapsedMs(t, now);
+}
+
+// 秒数 → "MM:SS"，超过 1 小时 → "H:MM:SS"
+function fmtClock(totalSec) {
+  totalSec = Math.max(0, Math.floor(totalSec));
+  var h = Math.floor(totalSec / 3600);
+  var m = Math.floor((totalSec % 3600) / 60);
+  var s = totalSec % 60;
+  return h ? h + ":" + pad(m) + ":" + pad(s) : pad(m) + ":" + pad(s);
+}
+
+function validTimer(t) {
+  if (!t || typeof t !== "object") return false;
+  if (t.mode !== "up" && t.mode !== "down") return false;
+  if (typeof t.running !== "boolean" || typeof t.ended !== "boolean") return false;
+  if (t.running && t.ended) return false;
+  if (!(typeof t.accumulated === "number" && isFinite(t.accumulated) && t.accumulated >= 0)) return false;
+  if (t.running && !(typeof t.startedAt === "number" && t.startedAt > 0)) return false;
+  if (!t.running && t.startedAt !== null && t.startedAt !== undefined) return false;
+  if (!(typeof t.wallStart === "number" && t.wallStart > 0)) return false;
+  if (t.mode === "down"
+    && !(Number.isInteger(t.targetMin) && t.targetMin >= 1 && t.targetMin <= 240)) return false;
+  return true;
+}
+
+function loadTimer() {
+  try {
+    var raw = localStorage.getItem(TIMER_KEY);
+    if (raw) {
+      var t = JSON.parse(raw);
+      if (validTimer(t)) return t;
+      if (t != null) console.warn("专注：计时器数据非法，已丢弃");
+    }
+  } catch (e) {
+    console.warn("专注：读取计时器数据失败", e);
+  }
+  return null;
+}
+
+function saveTimer() {
+  try {
+    if (timer) localStorage.setItem(TIMER_KEY, JSON.stringify(timer));
+    else localStorage.removeItem(TIMER_KEY);
+  } catch (e) {
+    console.warn("专注：保存计时器数据失败", e);
+  }
+}
+
+// 复盘卡片预填信息：日期归属开始那天；起止 = 实际开始钟点 → 开始钟点+净专注时长
+// （中途暂停过的话，结束钟点按扣除暂停的「等效连续结束」计算，可在复盘卡片里改）
+// 净时长不足 1 分钟返回 null（不值得入账）；超过 24 小时改用 direct 模式只填分钟数
+function buildEndInfo(t) {
+  if (!t || t.accumulated < 60000) return null;
+  var mins = Math.max(1, Math.round(t.accumulated / 60000));
+  var s = new Date(t.wallStart);
+  if (t.accumulated >= 24 * 3600 * 1000) {
+    return { date: dstr(s), direct: true, minutes: mins };
+  }
+  var e = new Date(t.wallStart + t.accumulated);
+  return { date: dstr(s), direct: false, start: hhmm(s), end: hhmm(e), minutes: mins };
 }
 
 /* ================= 数据 ================= */
@@ -241,6 +328,7 @@ function tagColor(name) {
 /* ================= 渲染 ================= */
 
 function render() {
+  renderTimer();
   renderToday();
   renderDay();
 }
@@ -316,6 +404,200 @@ function renderFormRating() {
   $("rateText").textContent = formRating ? formRating + " / 5" : "";
 }
 
+/* ================= 计时器（渲染与控制） ================= */
+
+function downMinutes() {
+  var n = parseInt($("downMin").value, 10);
+  if (isNaN(n)) n = 25;
+  return Math.min(240, Math.max(1, n));
+}
+
+function syncChips() {
+  var cur = String(downMinutes());
+  var chips = $("downSet").querySelectorAll(".chip");
+  for (var i = 0; i < chips.length; i++) {
+    chips[i].classList.toggle("on", chips[i].dataset.min === cur);
+  }
+}
+
+function flashStatus(msg) {
+  statusFlash = msg;
+  renderTimer();
+  if (statusFlashTimer) clearTimeout(statusFlashTimer);
+  statusFlashTimer = setTimeout(function () {
+    statusFlash = "";
+    statusFlashTimer = null;
+    renderTimer();
+  }, 2800);
+}
+
+function renderTimer() {
+  var now = Date.now();
+  var curMode = timer ? timer.mode : uiMode;
+
+  var segBtns = $("timerModeSeg").querySelectorAll(".seg-btn");
+  for (var i = 0; i < segBtns.length; i++) {
+    segBtns[i].classList.toggle("on", segBtns[i].dataset.mode === curMode);
+    segBtns[i].disabled = !!timer;
+  }
+  $("downSet").hidden = curMode !== "down" || !!timer;
+  if (curMode === "down" && !timer) syncChips();
+
+  // 大时钟：倒计时进行中显示剩余（向上取整）；其余显示已专注（向下取整）
+  var clock;
+  if (!timer) clock = fmtClock(curMode === "down" ? downMinutes() * 60 : 0);
+  else if (timer.ended) clock = fmtClock(timer.accumulated / 1000);
+  else if (timer.mode === "down") clock = fmtClock(Math.ceil(Math.max(0, remainingMs(timer, now)) / 1000));
+  else clock = fmtClock(elapsedMs(timer, now) / 1000);
+  $("timerClock").textContent = clock;
+
+  // 状态行
+  var st;
+  if (statusFlash) st = statusFlash;
+  else if (!timer) st = curMode === "up"
+    ? "正计时 · 自由记录连续专注时长"
+    : downMinutes() + " 分钟倒计时 · 结束时自动弹出复盘卡片";
+  else if (timer.ended) st = timer.mode === "down" && timer.accumulated >= timer.targetMin * 60000
+    ? "时间到 · 复盘并入账本次专注"
+    : "已结束 · 复盘并入账本次专注";
+  else if (timer.running) st = "专注中 · 开始于 " + hhmm(new Date(timer.wallStart));
+  else st = "已暂停 · 可继续或提前结束";
+  $("timerStatus").textContent = st;
+
+  // 控制按钮
+  var dropHtml = '<button type="button" class="linkish-drop' + (dropArmed ? ' armed' : '')
+    + '" data-act="drop">' + (dropArmed ? "确认放弃？" : (timer && timer.ended ? "放弃" : "放弃计时")) + "</button>";
+  var ctl;
+  if (!timer) ctl = '<button type="button" class="primary big" data-act="start">开始专注</button>';
+  else if (timer.ended) ctl = '<button type="button" class="primary big" data-act="review">复盘入账</button>' + dropHtml;
+  else if (timer.running) ctl = '<button type="button" class="ghost big" data-act="pause">暂停</button>'
+    + '<button type="button" class="primary big" data-act="finish">结束并保存</button>' + dropHtml;
+  else ctl = '<button type="button" class="primary big" data-act="resume">继续</button>'
+    + '<button type="button" class="ghost big" data-act="finish">结束并保存</button>' + dropHtml;
+  // 仅在状态变化时重绘按钮，避免计时 tick 打断键盘焦点
+  if ($("timerCtl").innerHTML !== ctl) $("timerCtl").innerHTML = ctl;
+
+  // 倒计时进度条
+  var showBar = !!timer && timer.mode === "down";
+  $("timerBar").hidden = !showBar;
+  if (showBar) {
+    var pct = Math.min(100, elapsedMs(timer, now) / (timer.targetMin * 60000) * 100);
+    $("timerBarFill").style.width = pct.toFixed(2) + "%";
+  }
+}
+
+function startTimer() {
+  var now = Date.now();
+  timer = {
+    mode: uiMode,
+    running: true,
+    ended: false,
+    startedAt: now,
+    accumulated: 0,
+    wallStart: now,
+    targetMin: uiMode === "down" ? downMinutes() : null
+  };
+  saveTimer();
+  ensureTick();
+  renderTimer();
+}
+
+function pauseTimer() {
+  if (!timer || !timer.running) return;
+  var now = Date.now();
+  timer.accumulated += now - timer.startedAt;
+  timer.startedAt = null;
+  timer.running = false;
+  saveTimer();
+  stopTick();
+  renderTimer();
+}
+
+function resumeTimer() {
+  if (!timer || timer.running || timer.ended) return;
+  timer.startedAt = Date.now();
+  timer.running = true;
+  saveTimer();
+  ensureTick();
+  renderTimer();
+}
+
+// 提前结束：停表并弹出复盘卡片；不足 1 分钟直接放弃并提示
+function finishTimer() {
+  if (!timer || timer.ended) return;
+  if (timer.running) {
+    timer.accumulated += Date.now() - timer.startedAt;
+    timer.startedAt = null;
+    timer.running = false;
+  }
+  if (timer.accumulated < 60000) {
+    timer = null;
+    saveTimer();
+    stopTick();
+    flashStatus("本次专注不足 1 分钟，未记录");
+    return;
+  }
+  timer.ended = true;
+  saveTimer();
+  stopTick();
+  renderTimer();
+  openModal(null, buildEndInfo(timer));
+}
+
+// 倒计时归零：净时长按目标值封顶（切后台导致晚发现也不多算），openReview 控制是否自动弹窗
+function completeTimer(openReview) {
+  if (!timer || timer.mode !== "down" || !timer.running) return;
+  timer.accumulated = timer.targetMin * 60000;
+  timer.startedAt = null;
+  timer.running = false;
+  timer.ended = true;
+  saveTimer();
+  stopTick();
+  renderTimer();
+  if (openReview) openModal(null, buildEndInfo(timer));
+}
+
+function openReview() {
+  if (timer && timer.ended) openModal(null, buildEndInfo(timer));
+}
+
+function onDropTimer(btn) {
+  if (!dropArmed) {
+    dropArmed = true;
+    btn.classList.add("armed");
+    btn.textContent = "确认放弃？";
+    dropResetTimer = setTimeout(function () {
+      dropArmed = false;
+      dropResetTimer = null;
+      renderTimer();
+    }, 3000);
+    return;
+  }
+  if (dropResetTimer) { clearTimeout(dropResetTimer); dropResetTimer = null; }
+  dropArmed = false;
+  timer = null;
+  saveTimer();
+  stopTick();
+  renderTimer();
+}
+
+function tick() {
+  if (!timer || !timer.running) { stopTick(); return; }
+  if (timer.mode === "down" && remainingMs(timer, Date.now()) <= 0) {
+    completeTimer(true);
+    return;
+  }
+  renderTimer();
+}
+
+function ensureTick() {
+  if (timer && timer.running && !tickHandle) tickHandle = setInterval(tick, 250);
+}
+
+function stopTick() {
+  if (tickHandle) { clearInterval(tickHandle); tickHandle = null; }
+}
+
 /* ================= 表单与弹窗 ================= */
 
 function setTimeMode(mode) {
@@ -359,18 +641,19 @@ function resetDeleteArmed() {
   del.textContent = "删除";
 }
 
-function openModal(id) {
+function openModal(id, pre) {
   editing = id || null;
   var r = editing ? findRecord(editing) : null;
   if (editing && !r) editing = null;
+  modalFromTimer = !editing && Boolean(pre);
 
-  $("modalTitle").textContent = r ? "编辑记录" : "补录专注";
-  $("fDate").value = r ? r.date : viewDate;
+  $("modalTitle").textContent = r ? "编辑记录" : (pre ? "专注复盘" : "补录专注");
+  $("fDate").value = r ? r.date : (pre ? pre.date : viewDate);
   $("fDate").max = todayStr();
-  $("fStart").value = r && r.start ? r.start : "";
-  $("fEnd").value = r && r.end ? r.end : "";
-  $("fMinutes").value = r && !r.start ? String(r.minutes) : "";
-  setTimeMode(r && !r.start ? "direct" : "range");
+  $("fStart").value = r ? (r.start || "") : (pre && !pre.direct ? pre.start : "");
+  $("fEnd").value = r ? (r.end || "") : (pre && !pre.direct ? pre.end : "");
+  $("fMinutes").value = r ? (r.start ? "" : String(r.minutes)) : (pre && pre.direct ? String(pre.minutes) : "");
+  setTimeMode(r ? (r.start ? "range" : "direct") : (pre && pre.direct ? "direct" : "range"));
   $("fTask").value = r ? r.task : "";
   formTag = r ? r.tag : (state.tags.length ? state.tags[0].name : null);
   renderFormTags();
@@ -382,12 +665,13 @@ function openModal(id) {
   resetDeleteArmed();
 
   $("modal").hidden = false;
-  (r ? $("fTask") : $("fStart")).focus();
+  (r || pre ? $("fTask") : $("fStart")).focus();
 }
 
 function closeModal() {
   $("modal").hidden = true;
   editing = null;
+  modalFromTimer = false;
   resetDeleteArmed();
 }
 
@@ -439,6 +723,12 @@ function onSubmit(e) {
     });
   }
   saveState();
+  if (modalFromTimer) {           // 复盘入账成功：清掉计时器
+    timer = null;
+    saveTimer();
+    dropArmed = false;
+  }
+  viewDate = ds;                   // 明细区跳到刚保存的日期，给出可见反馈
   closeModal();
   render();
 }
@@ -468,6 +758,37 @@ function onDelete() {
 /* ================= 事件 ================= */
 
 function bind() {
+  // 计时器
+  $("timerModeSeg").addEventListener("click", function (e) {
+    if (timer) return;
+    var b = e.target.closest(".seg-btn");
+    if (!b) return;
+    uiMode = b.dataset.mode;
+    renderTimer();
+  });
+  $("downSet").addEventListener("click", function (e) {
+    var c = e.target.closest(".chip");
+    if (!c) return;
+    $("downMin").value = c.dataset.min;
+    syncChips();
+    renderTimer();
+  });
+  $("downMin").addEventListener("input", function () {
+    syncChips();
+    renderTimer();
+  });
+  $("timerCtl").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-act]");
+    if (!b) return;
+    var act = b.dataset.act;
+    if (act === "start") startTimer();
+    else if (act === "pause") pauseTimer();
+    else if (act === "resume") resumeTimer();
+    else if (act === "finish") finishTimer();
+    else if (act === "review") openReview();
+    else if (act === "drop") onDropTimer(b);
+  });
+
   $("prevDay").addEventListener("click", function () {
     viewDate = addDays(viewDate, -1);
     renderDay();
@@ -528,6 +849,17 @@ function bind() {
 }
 
 /* ================= 启动 ================= */
+
+// 刷新/重开页面时恢复计时器：
+// - 倒计时在关闭期间已走完 → 直接置为「已结束」，不弹窗打扰，点「复盘入账」补录
+// - 仍在运行 → 基于时间戳继续走，精度不受影响
+if (timer) {
+  if (timer.running && timer.mode === "down" && remainingMs(timer, Date.now()) <= 0) {
+    completeTimer(false);
+  } else if (timer.running) {
+    ensureTick();
+  }
+}
 
 bind();
 render();

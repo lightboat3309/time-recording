@@ -1,6 +1,7 @@
 /* 专注纯逻辑自检：node zhuanzhu/test-logic.cjs
-   截取 app.js 的「时间工具 + 数据」部分（不含 DOM），验证核心口径：
-   起止→分钟（含跨天）/ 时长格式化 / 记录校验 / 按天筛选排序合计 / 存储往返与脏数据防御 */
+   截取 app.js 的「时间工具 + 计时器 + 数据」部分（不含 DOM），验证核心口径：
+   起止→分钟（含跨天）/ 时长格式化 / 记录校验 / 按天筛选排序合计 / 存储往返与脏数据防御
+   / 计时器走时与校验 / 计时器持久化 / 复盘卡片预填 buildEndInfo */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -128,6 +129,72 @@ store[sandbox.STORE_KEY] = '{"version":1,"records":[{"id":"bad"}],"settings":{"d
 store[sandbox.STORE_KEY] = "{{{ 不是 JSON";
 eq(loadState().records.length, 0, "坏 JSON → 空状态不崩溃");
 delete store[sandbox.STORE_KEY];
+
+/* ---- 7. 计时器：走时 / 剩余 / 时钟格式化（里程碑②） ---- */
+const { elapsedMs, remainingMs, fmtClock, validTimer, loadTimer, saveTimer, buildEndInfo } = sandbox;
+{
+  eq(fmtClock(0), "00:00", "fmtClock(0)");
+  eq(fmtClock(65), "01:05", "fmtClock 补零");
+  eq(fmtClock(1500), "25:00", "fmtClock(25 分钟)");
+  eq(fmtClock(3661), "1:01:01", "fmtClock 超 1 小时");
+
+  const tRun = { mode: "up", running: true, ended: false, startedAt: 100000, accumulated: 50000, wallStart: 50000, targetMin: null };
+  eq(elapsedMs(tRun, 130000), 80000, "运行中 = 累计 + 本轮");
+  eq(elapsedMs({ mode: "up", running: false, ended: false, startedAt: null, accumulated: 50000, wallStart: 1, targetMin: null }, 999999),
+    50000, "暂停中只算已累计");
+  eq(remainingMs({ mode: "down", running: true, ended: false, startedAt: 100000, accumulated: 0, wallStart: 100000, targetMin: 25 }, 160000),
+    25 * 60000 - 60000, "倒计时剩余 = 目标 - 已走");
+  ok(Number.isNaN(remainingMs(tRun, 130000)), "正计时没有剩余值");
+
+  ok(validTimer(tRun), "合法正计时通过");
+  ok(validTimer({ mode: "down", running: false, ended: true, startedAt: null, accumulated: 1500000, wallStart: 1, targetMin: 25 }),
+    "合法倒计时（已结束）通过");
+  ok(!validTimer(null), "计时器 null 被拒");
+  ok(!validTimer({ mode: "up", running: true, ended: true, startedAt: 1, accumulated: 0, wallStart: 1 }), "running+ended 同真被拒");
+  ok(!validTimer({ mode: "up", running: true, ended: false, startedAt: null, accumulated: 0, wallStart: 1 }), "运行中缺 startedAt 被拒");
+  ok(!validTimer({ mode: "down", running: false, ended: true, startedAt: null, accumulated: 0, wallStart: 1, targetMin: 241 }), "targetMin 超上限被拒");
+  ok(!validTimer({ mode: "侧", running: false, ended: false, startedAt: null, accumulated: 0, wallStart: 1 }), "未知模式被拒");
+  ok(!validTimer({ mode: "up", running: false, ended: false, startedAt: null, accumulated: NaN, wallStart: 1 }), "accumulated NaN 被拒");
+}
+
+/* ---- 8. 计时器持久化往返 ---- */
+{
+  sandbox.timer = { mode: "down", running: true, ended: false, startedAt: 5000, accumulated: 60000, wallStart: 1000, targetMin: 25 };
+  saveTimer();
+  const back = loadTimer();
+  eq(back && back.targetMin, 25, "saveTimer/loadTimer 往返");
+  store[sandbox.TIMER_KEY] = "{{{ 坏数据";
+  eq(loadTimer(), null, "坏 JSON → null 不崩溃");
+  store[sandbox.TIMER_KEY] = '{"mode":"nope","running":false,"ended":false,"startedAt":null,"accumulated":0,"wallStart":1}';
+  eq(loadTimer(), null, "非法模式 → null");
+  delete store[sandbox.TIMER_KEY];
+}
+
+/* ---- 9. 复盘卡片预填 buildEndInfo ---- */
+{
+  const wall = new Date(2026, 11, 7, 9, 0, 0).getTime();
+  const info = buildEndInfo({ mode: "up", running: false, ended: true, startedAt: null, accumulated: 25 * 60000, wallStart: wall, targetMin: null });
+  eq(info.date, "2026-12-07", "复盘日期 = 开始那天");
+  eq(info.start, "09:00", "复盘开始钟点");
+  eq(info.end, "09:25", "复盘结束钟点 = 开始 + 净时长");
+  eq(info.direct, false, "常规走起止模式");
+  eq(minutesBetween(info.start, info.end), 25, "起止反推 25 分钟一致");
+
+  const wall2 = new Date(2026, 11, 7, 23, 50, 0).getTime();
+  const info2 = buildEndInfo({ mode: "up", running: false, ended: true, startedAt: null, accumulated: 20 * 60000, wallStart: wall2, targetMin: null });
+  eq(info2.date, "2026-12-07", "跨午夜仍归属开始日");
+  eq(info2.start, "23:50", "跨午夜开始钟点");
+  eq(info2.end, "00:10", "跨午夜结束钟点");
+  eq(minutesBetween(info2.start, info2.end), 20, "跨午夜起止反推 20 分钟");
+
+  eq(buildEndInfo({ mode: "up", running: false, ended: true, startedAt: null, accumulated: 59999, wallStart: wall, targetMin: null }),
+    null, "不足 1 分钟不入账");
+
+  const info3 = buildEndInfo({ mode: "up", running: false, ended: true, startedAt: null, accumulated: 25 * 3600 * 1000, wallStart: wall, targetMin: null });
+  eq(info3.direct, true, "超 24 小时改用直接填时长");
+  eq(info3.minutes, 1500, "25 小时 = 1500 分钟");
+  eq(info3.date, "2026-12-07", "超长会话仍归属开始日");
+}
 
 console.log((fail === 0 ? "PASS" : "FAIL") + "：" + pass + " 项通过，" + fail + " 项失败");
 process.exit(fail === 0 ? 0 : 1);

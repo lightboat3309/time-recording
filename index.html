@@ -21,6 +21,25 @@
   </header>
 
   <main>
+    <section class="card timer" id="timerCard" aria-label="专注计时器">
+      <div class="timer-top">
+        <div class="seg" id="timerModeSeg" role="group" aria-label="计时模式">
+          <button type="button" class="seg-btn on" data-mode="up">正计时</button>
+          <button type="button" class="seg-btn" data-mode="down">倒计时</button>
+        </div>
+        <div class="down-set" id="downSet" hidden>
+          <button type="button" class="chip" data-min="25">25</button>
+          <button type="button" class="chip" data-min="45">45</button>
+          <button type="button" class="chip" data-min="60">60</button>
+          <label class="min-input">分钟<input type="number" id="downMin" min="1" max="240" step="5" value="25" inputmode="numeric"></label>
+        </div>
+      </div>
+      <div class="timer-clock" id="timerClock">00:00</div>
+      <div class="timer-status" id="timerStatus"></div>
+      <div class="timer-ctl" id="timerCtl"></div>
+      <div class="timer-bar" id="timerBar" hidden><i id="timerBarFill"></i></div>
+    </section>
+
     <section class="card today" aria-label="今天概览">
       <div class="today-label" id="todayLabel">今天</div>
       <div class="today-big" id="todayBig"><span class="num">0</span><span class="unit">分钟</span></div>
