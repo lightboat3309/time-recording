@@ -1,0 +1,46 @@
+# 图片、音频、视频不进 Git（规则见 AGENTS.md）
+
+# 图片
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.ico
+*.webp
+*.tif
+*.tiff
+*.psd
+*.ai
+*.raw
+*.heic
+*.heif
+# 注：*.svg 是文本格式、常用于代码图标，默认不排除；如需排除请取消下一行注释
+# *.svg
+
+# 音频
+*.mp3
+*.wav
+*.flac
+*.aac
+*.ogg
+*.m4a
+*.wma
+*.mid
+*.midi
+*.opus
+*.amr
+
+# 视频
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.flv
+*.wmv
+*.webm
+*.m4v
+*.mpg
+*.mpeg
+*.3gp
+*.ts
