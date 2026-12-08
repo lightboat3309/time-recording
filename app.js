@@ -36,6 +36,8 @@ var viewDate = todayStr();   // 明细区正在查看的日期
 var heatYear = new Date().getFullYear();  // 热力图正在查看的年份
 var trendMode = "week";        // 趋势图周期：week / month
 var trendAnchor = todayStr();  // 趋势图锚定日期（所在周/月即当前周期）
+var timelineExpanded = null;   // 复盘流水展开状态 {ds: true}；首次渲染时展开最近一天
+var timelineLimit = 30;        // 复盘流水初始展示天数，「加载更多」每次 +30
 var editing = null;          // 正在编辑的记录 id（null = 新增）
 var timeMode = "range";      // 表单时间输入方式：range = 起止时间 / direct = 直接填时长
 var formTag = null;          // 表单当前选中标签
@@ -321,6 +323,17 @@ function dayTotal(ds) {
   }, 0);
 }
 
+// 有记录的日期，倒序（复盘流水时间线用）
+function recordDays(records) {
+  var recs = records || state.records;
+  var set = {};
+  for (var i = 0; i < recs.length; i++) set[recs[i].date] = true;
+  var days = Object.keys(set);
+  days.sort();
+  days.reverse();
+  return days;
+}
+
 // 今日实时合计：已入账记录 + 进行中/待复盘计时器的净时长（决策记录 §3.3「实时计算当日完成百分比」）
 function effectiveTodayTotal() {
   var total = dayTotal(todayStr());
@@ -471,6 +484,7 @@ function render() {
   renderDay();
   renderHeat();
   renderTrend();
+  renderTimeline();
 }
 
 function renderToday() {
@@ -528,8 +542,9 @@ function saveGoalFromInput() {
   saveState();
   $("goalEditor").hidden = true;
   renderProgress();
-  renderHeat();    // 色阶按目标比例计算，目标变了热力图同步刷新
-  renderTrend();   // 目标参考线与达标柱颜色同步刷新
+  renderHeat();      // 色阶按目标比例计算，目标变了热力图同步刷新
+  renderTrend();     // 目标参考线与达标柱颜色同步刷新
+  renderTimeline();  // 每日「✓ 达标」标记同步刷新
 }
 
 function renderDay() {
@@ -709,6 +724,69 @@ function renderTrend() {
       + '<span class="lname">' + esc(x.tag) + "</span>"
       + '<span class="lpct">' + esc(fmtDur(x.minutes)) + " · " + x.pct + "%</span></div>";
   }).join("");
+}
+
+/* ================= 复盘流水时间线（渲染） ================= */
+
+function renderTimeline() {
+  var days = recordDays();
+  var goal = state.settings.dailyGoalMinutes;
+  var today = todayStr();
+
+  // 首次渲染：默认展开最近有记录的一天
+  if (timelineExpanded === null) {
+    timelineExpanded = {};
+    if (days[0]) timelineExpanded[days[0]] = true;
+  }
+
+  var list = $("tlList");
+  if (!days.length) {
+    list.innerHTML = '<div class="empty"><div>还没有复盘流水</div>'
+      + '<div class="empty-s">计时或补录的专注会按天沉淀在这里</div></div>';
+    return;
+  }
+
+  var visible = days.slice(0, timelineLimit);
+  var html = visible.map(function (ds) {
+    var recs = dayRecords(ds);
+    var total = recs.reduce(function (s, r) { return s + r.minutes; }, 0);
+    var open = !!timelineExpanded[ds];
+    var d = dayStart(ds);
+    var head = '<button type="button" class="tl-head" data-ds="' + esc(ds) + '" aria-expanded="' + open + '">'
+      + '<span class="tl-chev' + (open ? " open" : "") + '" aria-hidden="true">▶</span>'
+      + '<span class="tl-date">' + (d.getMonth() + 1) + "月" + d.getDate() + "日（" + weekdayCn(ds) + "）</span>"
+      + (ds === today ? '<span class="tl-badge">今天</span>' : "")
+      + (goal > 0 && total >= goal ? '<span class="tl-met">✓ 达标</span>' : "")
+      + '<span class="tl-sum">' + recs.length + " 条 · " + esc(fmtDur(total)) + "</span>"
+      + "</button>";
+    var body = open ? '<div class="tl-body">' + recs.map(tlRecHtml).join("") + "</div>" : "";
+    return '<div class="tl-day">' + head + body + "</div>";
+  }).join("");
+
+  if (days.length > visible.length) {
+    html += '<button type="button" class="tl-more" id="tlMore">加载更多（还有 '
+      + (days.length - visible.length) + " 天）</button>";
+  }
+  list.innerHTML = html;
+}
+
+function tlRecHtml(r) {
+  var meta = ['<span>' + esc(r.tag) + "</span>", "<span>" + esc(fmtDur(r.minutes)) + "</span>"];
+  var rate = "";
+  if (r.rating) {
+    rate = '<span class="rec-rate" title="专注度 ' + r.rating + ' / 5">';
+    for (var i = 1; i <= 5; i++) rate += '<i class="rr' + (i <= r.rating ? " on" : "") + '"></i>';
+    rate += "</span><span>" + r.rating + " / 5</span>";
+  }
+  return '<div class="tl-rec" data-id="' + esc(r.id) + '" role="button" tabindex="0" title="点击编辑">'
+    + '<div class="tl-rec-top">'
+    + '<i class="rec-dot" style="background:' + esc(tagColor(r.tag)) + '"></i>'
+    + '<span class="tl-task">' + esc(r.task) + "</span>"
+    + '<span class="tl-time">' + esc(r.start && r.end ? r.start + "–" + r.end : "") + "</span>"
+    + "</div>"
+    + '<div class="rec-meta">' + meta.join('<span class="sep">·</span>') + rate + "</div>"
+    + (r.note ? '<div class="tl-note">' + esc(r.note) + "</div>" : "")
+    + "</div>";
 }
 
 function renderFormTags() {
@@ -1056,6 +1134,7 @@ function onSubmit(e) {
     dropArmed = false;
   }
   viewDate = ds;                   // 明细区跳到刚保存的日期，给出可见反馈
+  if (timelineExpanded) timelineExpanded[ds] = true;  // 复盘流水展开这一天
   closeModal();
   render();
 }
@@ -1195,6 +1274,30 @@ function bind() {
     viewDate = col.dataset.ds;
     renderDay();
     document.querySelector(".daysec").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  // 复盘流水时间线
+  $("tlList").addEventListener("click", function (e) {
+    if (e.target.closest("#tlMore")) {
+      timelineLimit += 30;
+      renderTimeline();
+      return;
+    }
+    var head = e.target.closest(".tl-head");
+    if (head) {
+      var ds = head.dataset.ds;
+      if (timelineExpanded && timelineExpanded[ds]) delete timelineExpanded[ds];
+      else if (timelineExpanded) timelineExpanded[ds] = true;
+      renderTimeline();
+      return;
+    }
+    var rec = e.target.closest(".tl-rec");
+    if (rec) openModal(rec.dataset.id);
+  });
+  $("tlList").addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var rec = e.target.closest(".tl-rec");
+    if (rec) { e.preventDefault(); openModal(rec.dataset.id); }
   });
 
   var list = $("recordList");

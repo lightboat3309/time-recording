@@ -3,7 +3,7 @@
    起止→分钟（含跨天）/ 时长格式化 / 记录校验 / 按天筛选排序合计 / 存储往返与脏数据防御
    / 计时器走时与校验 / 计时器持久化 / 复盘卡片预填 buildEndInfo
    / 连续达标 Streak / 今日实时合计 / 热力图色阶与按年聚合
-   / 周期日期与聚合（柱状图、环形图口径） */
+   / 周期日期与聚合（柱状图、环形图口径）/ 复盘流水日期倒序 */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -315,6 +315,24 @@ const { weekStart, rangeDays, shiftAnchor, bucketTotals, tagTotals, periodLabel,
   eq(fmtHoursCn(90), "1.5 小时", "90 → 1.5 小时");
   eq(fmtHoursCn(150), "2.5 小时", "150 → 2.5 小时");
   eq(fmtHoursCn(7650), "127.5 小时", "大数保留 1 位小数");
+  sandbox.state.records = [];
+}
+
+/* ---- 13. 复盘流水：有记录的日期倒序（里程碑⑥） ---- */
+const { recordDays } = sandbox;
+{
+  sandbox.state.records = [
+    { date: "2026-12-01", minutes: 10 },
+    { date: "2026-12-08", minutes: 10 },
+    { date: "2026-12-08", minutes: 20 },
+    { date: "2025-06-05", minutes: 10 },
+  ];
+  const rd = recordDays();
+  eq(rd.length, 3, "同日多条去重 → 3 天");
+  eq(rd[0], "2026-12-08", "倒序：最新在前");
+  eq(rd[1], "2026-12-01", "中间日期");
+  eq(rd[2], "2025-06-05", "最早在后");
+  eq(recordDays([]).length, 0, "空记录 → 空列表");
   sandbox.state.records = [];
 }
 
