@@ -17,7 +17,9 @@
       <span class="brand-name">专注</span>
       <span class="brand-sub">每日专注时间记录</span>
     </div>
-    <div class="head-actions"><!-- 里程碑⑦：设置 / 导出 / 导入 --></div>
+    <div class="head-actions">
+      <button id="settingsBtn" class="head-btn" type="button">设置</button>
+    </div>
   </header>
 
   <main>
@@ -147,7 +149,19 @@
     </section>
   </main>
 
-  <footer class="foot">纯本地运行 · 数据只保存在这台设备的浏览器里</footer>
+  <footer class="foot">
+    <div class="foot-links">
+      <button id="exportJsonBtn" class="linkish" type="button">导出 JSON 备份</button>
+      <span aria-hidden="true">·</span>
+      <button id="exportCsvBtn" class="linkish" type="button">导出 CSV 表格</button>
+      <span aria-hidden="true">·</span>
+      <button id="importJsonBtn" class="linkish" type="button">导入 JSON</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+    </div>
+    <div class="foot-note">纯本地运行 · 数据只保存在这台设备的浏览器里</div>
+    <div class="foot-keys">快捷键：空格 开始/暂停 · N 补录 · F 结束并保存 · 表单中 1–9 选标签 · Esc 关闭弹窗</div>
+    <div class="foot-msg" id="footMsg" hidden></div>
+  </footer>
 </div>
 
 <div class="modal-backdrop" id="modal" hidden>
@@ -216,6 +230,50 @@
         <button type="submit" class="primary">保存</button>
       </div>
     </form>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="settingsModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <h3 id="settingsTitle">设置</h3>
+
+    <div class="set-sec">
+      <div class="set-sec-title">每日目标</div>
+      <div class="set-row">
+        <label for="setGoal">每日目标专注时长（分钟）</label>
+        <input type="number" id="setGoal" min="5" max="1440" step="5" inputmode="numeric">
+        <button type="button" class="primary small" id="setGoalSave">保存</button>
+      </div>
+    </div>
+
+    <div class="set-sec">
+      <div class="set-sec-title">计时结束提醒</div>
+      <div class="set-row">
+        <label for="setSound">播放轻柔提示音</label>
+        <button type="button" class="switch" id="setSound" role="switch" aria-checked="false" aria-label="播放轻柔提示音"><i></i></button>
+      </div>
+      <div class="set-row">
+        <label for="setNotify">发送浏览器桌面通知</label>
+        <button type="button" class="switch" id="setNotify" role="switch" aria-checked="false" aria-label="发送浏览器桌面通知"><i></i></button>
+      </div>
+      <div class="hint" id="setNotifyHint" hidden></div>
+    </div>
+
+    <div class="set-sec">
+      <div class="set-sec-title">分类标签</div>
+      <div class="set-taglist" id="setTagList"></div>
+      <div class="set-row set-add">
+        <input type="text" id="setTagName" maxlength="12" placeholder="新标签名称" autocomplete="off">
+        <input type="color" id="setTagColor" value="#4a6fa5" title="选择色点颜色" aria-label="新标签颜色">
+        <button type="button" class="primary small" id="setTagAdd">添加</button>
+      </div>
+      <div class="hint err-hint" id="setTagMsg" hidden></div>
+    </div>
+
+    <div class="modal-actions">
+      <span class="spacer"></span>
+      <button type="button" class="primary" id="settingsDone">完成</button>
+    </div>
   </div>
 </div>
 

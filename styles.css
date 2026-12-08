@@ -51,6 +51,11 @@ button { font: inherit; }
 .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); flex: none; }
 .brand-name { font-size: 19px; font-weight: 650; letter-spacing: .5px; }
 .brand-sub { font-size: 12.5px; color: var(--ink3); margin-left: 2px; }
+.head-btn {
+  border: 1px solid var(--line); background: var(--card); color: var(--ink2);
+  font-size: 12.5px; padding: 5px 13px; border-radius: 8px; cursor: pointer;
+}
+.head-btn:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ---------- 卡片通用 ---------- */
 
@@ -214,6 +219,15 @@ button { font: inherit; }
 .empty-s { margin-top: 4px; font-size: 12.5px; color: #a6adb5; }
 
 .foot { margin-top: 26px; text-align: center; font-size: 12px; color: var(--ink3); }
+.foot-links { display: flex; justify-content: center; align-items: center; gap: 6px; margin-bottom: 7px; flex-wrap: wrap; }
+.linkish {
+  border: 0; background: transparent; color: var(--ink2);
+  font-size: 12px; cursor: pointer; padding: 2px 4px; border-radius: 5px;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #c6cad0;
+}
+.linkish:hover { color: var(--accent); text-decoration-color: var(--accent); }
+.foot-keys { margin-top: 5px; font-size: 11px; color: #a6adb5; }
+.foot-msg { margin-top: 7px; font-size: 12px; color: var(--accent); }
 
 /* ---------- 年度热力图 ---------- */
 
@@ -465,6 +479,54 @@ input:focus, textarea:focus {
 }
 .danger:hover { background: var(--danger-soft); }
 .danger.armed { background: var(--danger); color: #fff; }
+
+/* ---------- 设置面板 ---------- */
+
+input.bad {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(192, 86, 75, .12);
+}
+.set-sec { margin-bottom: 20px; }
+.set-sec-title {
+  font-size: 13px; font-weight: 600; color: var(--ink);
+  margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line2);
+}
+.set-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.set-row label { flex: 1; font-size: 13px; color: var(--ink2); margin: 0; }
+.set-row input[type="number"] { width: 92px; flex: none; }
+.primary.small { padding: 6px 13px; font-size: 12.5px; flex: none; }
+
+.switch {
+  position: relative; width: 38px; height: 22px; flex: none; padding: 0;
+  border-radius: 999px; border: 0; background: #d4d7dc;
+  cursor: pointer; transition: background .15s ease;
+}
+.switch i {
+  position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(15, 18, 23, .2);
+  transition: left .15s ease;
+}
+.switch.on { background: var(--accent); }
+.switch.on i { left: 19px; }
+
+.set-taglist { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.set-tag { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; }
+.set-tag:hover { background: #f8f9fa; }
+.set-tag .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.st-name { font-size: 13px; font-weight: 550; }
+.st-use { font-size: 11.5px; color: var(--ink3); margin-left: auto; }
+.st-del {
+  border: 0; background: transparent; color: var(--ink3);
+  font-size: 12px; cursor: pointer; padding: 3px 8px; border-radius: 6px; flex: none;
+}
+.st-del:hover:not(:disabled) { color: var(--danger); background: var(--danger-soft); }
+.st-del:disabled { opacity: .4; cursor: default; }
+.set-add input[type="text"] { flex: 1; min-width: 0; }
+.set-add input[type="color"] {
+  width: 40px; height: 35px; flex: none; padding: 2px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer;
+}
+.err-hint { color: var(--danger); }
 
 /* ---------- 窄屏 ---------- */
 

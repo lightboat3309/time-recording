@@ -5,8 +5,10 @@
    - 记录方式：实时计时 + 手动补录（计时器为里程碑②）
    - 记录字段：日期、时长/起止、任务名、标签（必填）；
      专注度 1–5、复盘备注（可选）
-   - 预设标签：工作 / 学习 / 阅读 / 创作 / 运动，带色点
-   - 默认每日目标 120 分钟，点今天卡片「目标」可调整（完整设置在里程碑⑦）
+   - 预设标签：工作 / 学习 / 阅读 / 创作 / 运动，带色点；设置面板可增删（在用标签不可删）
+   - 默认每日目标 120 分钟，点今天卡片「目标」或设置面板可调整
+   - JSON 全量导出/合并导入 + CSV 导出；计时结束可选提示音（WebAudio 合成）与桌面通知
+   - 快捷键：空格 开始/暂停，N 补录，F 结束并保存，表单中 1–9 选标签，Esc 关闭
    代码结构约定（同 shalou）：「渲染」标记之前为纯逻辑，
    可被 test-logic.cjs 截取到 vm 沙箱里自检。
    ============================================================ */
@@ -476,6 +478,63 @@ function tagColor(name) {
   return "#9ca3af"; // 标签已被删除时的兜底灰
 }
 
+// CSV 单元格转义：含逗号/引号/换行时加引号包裹（Excel 兼容，导出时前置 BOM）
+function csvCell(v) {
+  v = (v === null || v === undefined) ? "" : String(v);
+  return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
+// 导入合并（纯逻辑）：记录按 id 去重（导入覆盖同 id），标签按名取并集（现有颜色优先）。
+// 返回 {added, updated, skipped}；文件结构非法返回 null。不直接落盘，由调用方决定保存。
+function mergeImportData(d, st) {
+  if (!d || typeof d !== "object" || !Array.isArray(d.records)) return null;
+
+  var unionTags = st.tags.map(cloneTag);
+  if (Array.isArray(d.tags)) {
+    for (var i = 0; i < d.tags.length; i++) {
+      var t = d.tags[i];
+      if (!validTag(t)) continue;
+      var dup = false;
+      for (var j = 0; j < unionTags.length; j++) {
+        if (unionTags[j].name === t.name) { dup = true; break; }
+      }
+      if (!dup) unionTags.push(cloneTag(t));
+    }
+  }
+
+  var byId = {};
+  for (var k = 0; k < st.records.length; k++) byId[st.records[k].id] = st.records[k];
+
+  var added = 0, updated = 0, skipped = 0;
+  for (var m = 0; m < d.records.length; m++) {
+    var r = d.records[m];
+    if (!validRecord(r, unionTags)) { skipped++; continue; }
+    var start = (r.start === undefined ? null : r.start);
+    var end = (r.end === undefined ? null : r.end);
+    var rating = (r.rating === undefined ? null : r.rating);
+    var note = (r.note === undefined ? "" : r.note);
+    if (byId[r.id]) {
+      var tgt = byId[r.id];
+      tgt.date = r.date; tgt.minutes = r.minutes; tgt.start = start; tgt.end = end;
+      tgt.task = r.task; tgt.tag = r.tag; tgt.rating = rating; tgt.note = note;
+      if (r.updatedAt) tgt.updatedAt = r.updatedAt;
+      updated++;
+    } else {
+      var copy = {
+        id: r.id, date: r.date, minutes: r.minutes, start: start, end: end,
+        task: r.task, tag: r.tag, rating: rating, note: note,
+        createdAt: r.createdAt || new Date().toISOString(),
+        updatedAt: r.updatedAt || r.createdAt || new Date().toISOString()
+      };
+      st.records.push(copy);
+      byId[copy.id] = copy;
+      added++;
+    }
+  }
+  st.tags = unionTags;
+  return { added: added, updated: updated, skipped: skipped };
+}
+
 /* ================= 渲染 ================= */
 
 function render() {
@@ -789,6 +848,177 @@ function tlRecHtml(r) {
     + "</div>";
 }
 
+/* ================= 导出 / 导入 / 设置 / 提醒（里程碑⑦） ================= */
+
+var footMsgTimer = null;
+
+// 页脚临时消息（导入结果等反馈）
+function footMsg(text) {
+  var el = $("footMsg");
+  el.textContent = text;
+  el.hidden = false;
+  if (footMsgTimer) clearTimeout(footMsgTimer);
+  footMsgTimer = setTimeout(function () {
+    el.hidden = true;
+    footMsgTimer = null;
+  }, 4500);
+}
+
+function downloadBlob(filename, blob) {
+  var a = document.createElement("a");
+  var url = URL.createObjectURL(blob);
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () {
+    URL.revokeObjectURL(url);
+    a.remove();
+  }, 500);
+}
+
+// JSON 全量备份（跨设备导入恢复用）
+function exportJson() {
+  var payload = {
+    app: "zhuanzhu",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    records: state.records,
+    tags: state.tags,
+    settings: state.settings
+  };
+  downloadBlob("专注-备份-" + todayStr() + ".json",
+    new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+  footMsg("已导出 JSON 全量备份（" + state.records.length + " 条记录）");
+}
+
+// CSV 表格导出（Excel 进一步分析用；BOM 前置保证中文不乱码）
+function exportCsv() {
+  var head = ["日期", "开始时间", "结束时间", "时长(分钟)", "任务名称", "分类标签", "专注度打分", "复盘备注"];
+  var rows = state.records.slice().sort(function (a, b) {
+    return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0);
+  }).map(function (r) {
+    return [r.date, r.start || "", r.end || "", r.minutes, r.task, r.tag,
+      r.rating == null ? "" : r.rating, r.note || ""].map(csvCell).join(",");
+  });
+  var csv = "\ufeff" + head.join(",") + "\r\n" + rows.join("\r\n");
+  downloadBlob("专注-记录-" + todayStr() + ".csv",
+    new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  footMsg("已导出 CSV（" + rows.length + " 条记录）");
+}
+
+function handleImport(d) {
+  var res = mergeImportData(d, state);
+  if (!res) {
+    footMsg("导入失败：不是有效的专注备份文件");
+    return;
+  }
+  saveState();
+  render();
+  footMsg("导入完成：新增 " + res.added + " 条，更新 " + res.updated + " 条，跳过 " + res.skipped + " 条");
+}
+
+// 轻柔提示音：WebAudio 现场合成两音（不依赖音频文件，遵守「音频不进 Git」）
+function playChime() {
+  try {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    var ctx = new AC();
+    if (ctx.state === "suspended") ctx.resume();   // 自动播放策略下可能被挂起
+    var notes = [[659.25, 0], [987.77, 0.22]];   // E5 → B5
+    for (var i = 0; i < notes.length; i++) {
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = notes[i][0];
+      var t0 = ctx.currentTime + notes[i][1];
+      gain.gain.setValueAtTime(0, t0);
+      gain.gain.linearRampToValueAtTime(0.06, t0 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.75);
+    }
+    setTimeout(function () { try { ctx.close(); } catch (e) {} }, 1500);
+  } catch (e) { /* 静默失败，不影响主流程 */ }
+}
+
+// 倒计时结束提醒：提示音 + 桌面通知（默认都关闭，在设置里打开）
+function notifyDone() {
+  if (state.settings.sound) playChime();
+  try {
+    if (state.settings.notify && typeof Notification !== "undefined"
+      && Notification.permission === "granted") {
+      new Notification("专注时间到", { body: "复盘一下这段专注并入账吧", silent: true });
+    }
+  } catch (e) { /* 静默失败 */ }
+}
+
+function renderSettingsTags() {
+  $("setTagList").innerHTML = state.tags.map(function (t) {
+    var use = 0;
+    for (var i = 0; i < state.records.length; i++) {
+      if (state.records[i].tag === t.name) use++;
+    }
+    var dis = use > 0 || state.tags.length <= 1;
+    return '<div class="set-tag"><i class="dot" style="background:' + esc(t.color) + '"></i>'
+      + '<span class="st-name">' + esc(t.name) + "</span>"
+      + '<span class="st-use">' + (use > 0 ? "在用 " + use + " 次" : "未使用") + "</span>"
+      + '<button type="button" class="st-del" data-tag="' + esc(t.name) + '"'
+      + (dis ? ' disabled title="在用或仅剩一个的标签不可删除，先把相关记录改成其他标签"' : "")
+      + ">删除</button></div>";
+  }).join("");
+}
+
+function syncSettingsUi() {
+  $("setGoal").value = String(state.settings.dailyGoalMinutes);
+  $("setGoal").classList.remove("bad");
+  var sw = $("setSound");
+  sw.classList.toggle("on", !!state.settings.sound);
+  sw.setAttribute("aria-checked", String(!!state.settings.sound));
+  var nw = $("setNotify");
+  nw.classList.toggle("on", !!state.settings.notify);
+  nw.setAttribute("aria-checked", String(!!state.settings.notify));
+  $("setNotifyHint").hidden = true;
+  renderSettingsTags();
+  $("setTagMsg").hidden = true;
+}
+
+function openSettings() {
+  syncSettingsUi();
+  $("settingsModal").hidden = false;
+  $("settingsDone").focus();
+}
+
+function closeSettings() {
+  $("settingsModal").hidden = true;
+}
+
+function refreshAfterSettings() {
+  renderProgress();
+  renderHeat();
+  renderTrend();
+  renderTimeline();
+}
+
+function saveGoalFromSettings() {
+  var input = $("setGoal");
+  var n = parseInt(input.value, 10);
+  if (isNaN(n) || n < 5 || n > MAX_MIN) {
+    input.classList.add("bad");
+    input.focus();
+    return;
+  }
+  input.classList.remove("bad");
+  state.settings.dailyGoalMinutes = n;
+  saveState();
+  refreshAfterSettings();
+  var btn = $("setGoalSave");
+  btn.textContent = "已保存 ✓";
+  setTimeout(function () { btn.textContent = "保存"; }, 1200);
+}
+
 function renderFormTags() {
   $("fTags").innerHTML = state.tags.map(function (t) {
     return '<button type="button" class="tag-chip' + (t.name === formTag ? ' on' : '')
@@ -959,7 +1189,10 @@ function completeTimer(openReview) {
   saveTimer();
   stopTick();
   renderTimer();
-  if (openReview) openModal(null, buildEndInfo(timer));
+  if (openReview) {
+    notifyDone();   // 提示音 / 桌面通知（按设置，默认关闭）
+    openModal(null, buildEndInfo(timer));
+  }
 }
 
 function openReview() {
@@ -1338,8 +1571,134 @@ function bind() {
   $("modal").addEventListener("click", function (e) {
     if (e.target === $("modal")) closeModal();
   });
+
+  // 设置面板
+  $("settingsBtn").addEventListener("click", openSettings);
+  $("settingsDone").addEventListener("click", closeSettings);
+  $("settingsModal").addEventListener("click", function (e) {
+    if (e.target === $("settingsModal")) closeSettings();
+  });
+  $("setGoalSave").addEventListener("click", saveGoalFromSettings);
+  $("setGoal").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); saveGoalFromSettings(); }
+  });
+  $("setSound").addEventListener("click", function () {
+    state.settings.sound = !state.settings.sound;
+    saveState();
+    syncSettingsUi();
+    if (state.settings.sound) playChime();   // 打开时试听一声
+  });
+  $("setNotify").addEventListener("click", function () {
+    var hint = $("setNotifyHint");
+    if (state.settings.notify) {
+      state.settings.notify = false;
+      saveState();
+      syncSettingsUi();
+      return;
+    }
+    if (typeof Notification === "undefined") {
+      hint.textContent = "当前浏览器不支持桌面通知";
+      hint.hidden = false;
+      return;
+    }
+    Notification.requestPermission().then(function (p) {
+      if (p === "granted") {
+        state.settings.notify = true;
+        saveState();
+        syncSettingsUi();
+        try { new Notification("专注", { body: "桌面通知已开启", silent: true }); } catch (e) {}
+      } else {
+        hint.textContent = "未获得系统通知授权，已保持关闭";
+        hint.hidden = false;
+      }
+    });
+  });
+  $("setTagAdd").addEventListener("click", function () {
+    var msg = $("setTagMsg");
+    function fail(m) { msg.textContent = m; msg.hidden = false; }
+    msg.hidden = true;
+    var name = $("setTagName").value.trim();
+    var color = $("setTagColor").value;
+    if (!name) return fail("请填写标签名称");
+    if (state.tags.length >= 12) return fail("最多 12 个标签");
+    for (var i = 0; i < state.tags.length; i++) {
+      if (state.tags[i].name === name) return fail("已有同名标签");
+    }
+    if (!/^#[0-9a-f]{6}$/i.test(color)) return fail("颜色格式不正确");
+    state.tags.push({ name: name, color: color });
+    saveState();
+    $("setTagName").value = "";
+    renderSettingsTags();
+    render();
+  });
+  $("setTagList").addEventListener("click", function (e) {
+    var b = e.target.closest(".st-del");
+    if (!b || b.disabled) return;
+    var name = b.dataset.tag;
+    state.tags = state.tags.filter(function (t) { return t.name !== name; });
+    saveState();
+    renderSettingsTags();
+    render();
+  });
+
+  // 导出 / 导入
+  $("exportJsonBtn").addEventListener("click", exportJson);
+  $("exportCsvBtn").addEventListener("click", exportCsv);
+  $("importJsonBtn").addEventListener("click", function () { $("importFile").click(); });
+  $("importFile").addEventListener("change", function () {
+    var f = this.files && this.files[0];
+    this.value = "";   // 允许重复选同一文件
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        handleImport(JSON.parse(String(reader.result)));
+      } catch (e) {
+        footMsg("导入失败：文件不是有效的 JSON");
+      }
+    };
+    reader.onerror = function () { footMsg("导入失败：文件读取错误"); };
+    reader.readAsText(f, "utf-8");
+  });
+
+  // 键盘：Esc 关闭弹窗；全局快捷键（弹窗外且不在输入框时）
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && !$("modal").hidden) closeModal();
+    if (e.key === "Escape") {
+      if (!$("modal").hidden) closeModal();
+      else if (!$("settingsModal").hidden) closeSettings();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var t = e.target;
+    var typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA"
+      || t.tagName === "SELECT" || t.isContentEditable);
+
+    // 补录/复盘弹窗内：数字键 1–9 选第 N 个标签
+    if (!$("modal").hidden) {
+      if (!typing && /^[1-9]$/.test(e.key)) {
+        var idx = Number(e.key) - 1;
+        if (idx < state.tags.length) {
+          formTag = state.tags[idx].name;
+          renderFormTags();
+        }
+      }
+      return;
+    }
+    if (!$("settingsModal").hidden || typing || e.defaultPrevented) return;
+    if (t && t.closest && t.closest("button")) return;   // 焦点在按钮上时让原生激活优先
+
+    if (e.key === " ") {
+      e.preventDefault();
+      if (!timer) startTimer();
+      else if (timer.ended) openReview();
+      else if (timer.running) pauseTimer();
+      else resumeTimer();
+    } else if (e.key === "n" || e.key === "N") {
+      e.preventDefault();
+      openModal(null);
+    } else if (e.key === "f" || e.key === "F") {
+      if (timer && !timer.ended) { e.preventDefault(); finishTimer(); }
+    }
   });
 }
 

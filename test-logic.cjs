@@ -3,7 +3,8 @@
    起止→分钟（含跨天）/ 时长格式化 / 记录校验 / 按天筛选排序合计 / 存储往返与脏数据防御
    / 计时器走时与校验 / 计时器持久化 / 复盘卡片预填 buildEndInfo
    / 连续达标 Streak / 今日实时合计 / 热力图色阶与按年聚合
-   / 周期日期与聚合（柱状图、环形图口径）/ 复盘流水日期倒序 */
+   / 周期日期与聚合（柱状图、环形图口径）/ 复盘流水日期倒序
+   / CSV 转义 / 导入合并（id 去重、标签并集） */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -334,6 +335,53 @@ const { recordDays } = sandbox;
   eq(rd[2], "2025-06-05", "最早在后");
   eq(recordDays([]).length, 0, "空记录 → 空列表");
   sandbox.state.records = [];
+}
+
+/* ---- 14. 导出 CSV 转义与导入合并（里程碑⑦） ---- */
+const { csvCell, mergeImportData, DEFAULT_TAGS } = sandbox;
+{
+  eq(csvCell(null), "", "null → 空串");
+  eq(csvCell(90), "90", "数字转字符串");
+  eq(csvCell("写周报"), "写周报", "普通文本原样");
+  eq(csvCell("开会,讨论"), '"开会,讨论"', "含逗号加引号");
+  eq(csvCell('他说 "好"'), '"他说 ""好"""', "内部引号翻倍");
+  eq(csvCell("第一行\n第二行"), '"第一行\n第二行"', "含换行加引号");
+
+  const st = {
+    records: [{
+      id: "a", date: "2026-12-01", minutes: 30, start: null, end: null,
+      task: "旧任务", tag: "工作", rating: null, note: "旧备注",
+      createdAt: "2026-12-01T01:00:00.000Z", updatedAt: "2026-12-01T01:00:00.000Z",
+    }],
+    tags: DEFAULT_TAGS.map((t) => ({ name: t.name, color: t.color })),
+  };
+  const backup = {
+    app: "zhuanzhu", version: 1,
+    records: [
+      { id: "a", date: "2026-12-01", minutes: 45, start: "09:00", end: "09:45", task: "新任务", tag: "工作", rating: 5, note: "改过了" },
+      { id: "b", date: "2026-12-02", minutes: 20, start: null, end: null, task: "打坐", tag: "冥想", rating: null, note: "" },
+      { id: "c", date: "2026-12-03", minutes: 10, start: null, end: null, task: "无效标签", tag: "不存在的标签" },
+      { id: "d", date: "2026-12-03", minutes: 0, start: null, end: null, task: "零分钟", tag: "工作" },
+    ],
+    tags: [{ name: "冥想", color: "#666688" }, { name: "工作", color: "#000000" }, { name: "", color: "x" }],
+  };
+  const res = mergeImportData(backup, st);
+  eq(res.added, 1, "新增 1 条（b，冥想标签随并集生效）");
+  eq(res.updated, 1, "更新 1 条（a 同 id 覆盖）");
+  eq(res.skipped, 2, "跳过 2 条（未知标签 + 零分钟）");
+  eq(st.records.length, 2, "合并后共 2 条");
+  eq(st.records[0].task, "新任务", "同 id 记录被导入覆盖");
+  eq(st.records[0].minutes, 45, "覆盖后时长更新");
+  eq(st.records[0].rating, 5, "覆盖后评分更新");
+  const workTag = st.tags.filter((t) => t.name === "工作")[0];
+  eq(workTag.color, DEFAULT_TAGS[0].color, "标签并集：现有颜色优先，不被导入覆盖");
+  const medTag = st.tags.filter((t) => t.name === "冥想")[0];
+  eq(medTag && medTag.color, "#666688", "新标签并入");
+  eq(st.tags.length, 6, "无效标签（空名）被过滤，共 6 个");
+
+  eq(mergeImportData(null, st), null, "null 导入 → null");
+  eq(mergeImportData({ records: "不是数组" }, st), null, "结构非法 → null");
+  eq(mergeImportData({ records: [] }, st).added, 0, "空记录列表可导入");
 }
 
 console.log((fail === 0 ? "PASS" : "FAIL") + "：" + pass + " 项通过，" + fail + " 项失败");
